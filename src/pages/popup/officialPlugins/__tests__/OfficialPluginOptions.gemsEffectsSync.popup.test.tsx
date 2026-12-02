@@ -9,15 +9,7 @@ import { OFFICIAL_PLUGIN_IDS } from '@/features/plugins/sites/featureOwners';
 import { TRANSLATIONS } from '@/utils/translations';
 
 import Popup from '../../Popup';
-import { domId } from '../OfficialPluginRow';
-import {
-  AI_STUDIO,
-  GEMINI_TAB,
-  emitSyncChange,
-  extensionApi,
-  popupRows,
-  resetPopupBrowser,
-} from './popupHarness';
+import { AI_STUDIO, extensionApi, popupRows, resetPopupBrowser } from './popupHarness';
 
 // Keep Popup, its hooks and the packaged manifests real; replace only browser APIs.
 vi.mock('webextension-polyfill', async () => ({
@@ -61,9 +53,6 @@ describe('official plugin rows with a count, choices or a panel', () => {
   };
   const row = (id: string) => popupRows(container).row(id);
   const toggle = (id: string) => popupRows(container).toggle(id);
-  // The options under an enabled row, labelled with its name.
-  const options = (id: string) =>
-    container.querySelector<HTMLElement>(`#${domId('official-plugin-options', id)}`);
   const drag = (input: HTMLInputElement, value: number | string) => {
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
@@ -212,141 +201,18 @@ describe('official plugin rows with a count, choices or a panel', () => {
       expect(choicesOffTheRow()).toEqual([]);
       expect(toggle(id).checked).toBe(true);
     });
-
-    it('a custom site lists the same row in its plugin card, and no card', async () => {
-      extensionApi.tabs.query.mockResolvedValue([{ id: 9, url: 'https://example.com/chat' }]);
-      extensionApi.permissions.contains.mockResolvedValue(true);
-      sync[StorageKeys.PROMPT_CUSTOM_WEBSITES] = ['example.com'];
-      sync[StorageKeys.GV_VISUAL_EFFECT] = 'rain';
-      await mount();
-      expect(toggle(id).checked).toBe(true);
-      expect(choicesOffTheRow()).toEqual([]);
-      expect(container.textContent).not.toContain(TRANSLATIONS.en.visualEffectHint);
-    });
   });
 
   describe('the context sync row', () => {
     const id = OFFICIAL_PLUGIN_IDS.geminiContextSync;
-    const port = () =>
-      row(id)!.querySelector<HTMLInputElement>(`#${domId('official-plugin-options', id)}-port`);
-    const isSyncRequest = (message: unknown) =>
-      (message as { action?: string } | undefined)?.action === 'sync_to_ide';
-    const syncButton = () =>
-      [...row(id)!.querySelectorAll('button')].find(
-        (button) => button.textContent === TRANSLATIONS.en.syncToIDE,
-      );
 
-    beforeEach(() => {
-      // The local CoBridge server answers, so the panel reads the IDE as online.
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
-      // The panel probes the server only while it is on screen; here it always is.
-      vi.stubGlobal(
-        'IntersectionObserver',
-        class {
-          constructor(private readonly notify: (entries: { isIntersecting: boolean }[]) => void) {}
-          observe() {
-            this.notify([{ isIntersecting: true }]);
-          }
-          disconnect() {}
-        },
-      );
-    });
-
-    it('turns on with its own switch and shows the stored port in its options', async () => {
-      sync[StorageKeys.CONTEXT_SYNC_PORT] = 4000;
-      await mount();
-      expect(options(id)).toBeNull();
-      await act(async () => toggle(id).click());
-      expect(extensionApi.storage.sync.set).toHaveBeenCalledExactlyOnceWith({
-        [StorageKeys.CONTEXT_SYNC_ENABLED]: true,
-      });
-      expect(port()!.value).toBe('4000');
-    });
-
-    it('saves a typed port to its old key', async () => {
+    it('hides the context sync row and never probes 127.0.0.1', async () => {
       sync[StorageKeys.CONTEXT_SYNC_ENABLED] = true;
+      const fetch = vi.fn().mockResolvedValue({ ok: true });
+      vi.stubGlobal('fetch', fetch);
       await mount();
-      expect(port()!.value).toBe('3030');
-      await act(async () => drag(port()!, 5000));
-      expect(extensionApi.storage.sync.set).toHaveBeenCalledExactlyOnceWith({
-        [StorageKeys.CONTEXT_SYNC_PORT]: 5000,
-      });
-      expect(port()!.value).toBe('5000');
-    });
-
-    it('turned off elsewhere, it takes its Sync button away at once', async () => {
-      sync[StorageKeys.CONTEXT_SYNC_ENABLED] = true;
-      await mount();
-      expect(syncButton()!.disabled).toBe(false);
-      await act(async () => emitSyncChange({ [StorageKeys.CONTEXT_SYNC_ENABLED]: false }));
-      expect(toggle(id).checked).toBe(false);
-      expect(syncButton()).toBeUndefined();
-    });
-
-    const deferSync = () => {
-      const pending = { answer: (_response: unknown) => {} };
-      extensionApi.tabs.sendMessage.mockImplementation((_tabId: number, message: unknown) =>
-        isSyncRequest(message)
-          ? new Promise((resolve) => (pending.answer = resolve))
-          : Promise.resolve(),
-      );
-      return pending;
-    };
-    const syncRequests = () =>
-      extensionApi.tabs.sendMessage.mock.calls.filter(([, message]) => isSyncRequest(message));
-    const typeSearch = async (query: string) => {
-      const box = container.querySelector<HTMLInputElement>('input[type="search"]')!;
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, query);
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    };
-
-    it('a search that hides its card mid-sync does not allow a second sync', async () => {
-      sync[StorageKeys.CONTEXT_SYNC_ENABLED] = true;
-      const pending = deferSync();
-      await mount();
-      await act(async () => syncButton()!.click());
-      await typeSearch(TRANSLATIONS.en.pinTimelinePreview);
       expect(row(id)).toBeNull();
-      await typeSearch('');
-      await act(async () => {});
-      expect(syncButton()!.disabled).toBe(true);
-      await act(async () => syncButton()!.click());
-      expect(syncRequests()).toHaveLength(1);
-      await act(async () => pending.answer({ status: 'success' }));
-      expect(row(id)!.textContent).toContain(TRANSLATIONS.en.syncedSuccess);
-    });
-
-    it('a success that lands while a search hides it waits to be seen, then fades', async () => {
-      sync[StorageKeys.CONTEXT_SYNC_ENABLED] = true;
-      const pending = deferSync();
-      await mount();
-      await act(async () => syncButton()!.click());
-      await typeSearch(TRANSLATIONS.en.pinTimelinePreview);
-      expect(row(id)).toBeNull();
-      vi.useFakeTimers();
-      try {
-        await act(async () => pending.answer({ status: 'success' }));
-        await act(async () => vi.advanceTimersByTime(10_000));
-        await typeSearch('');
-        expect(row(id)!.textContent).toContain(TRANSLATIONS.en.syncedSuccess);
-        await act(async () => vi.advanceTimersByTime(3_000));
-        expect(row(id)!.textContent).not.toContain(TRANSLATIONS.en.syncedSuccess);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('asks the Gemini tab to send its context', async () => {
-      sync[StorageKeys.CONTEXT_SYNC_ENABLED] = true;
-      extensionApi.tabs.sendMessage.mockResolvedValue({ status: 'success' });
-      await mount();
-      await act(async () => syncButton()!.click());
-      expect(extensionApi.tabs.sendMessage).toHaveBeenCalledWith(GEMINI_TAB.id, {
-        action: 'sync_to_ide',
-      });
-      expect(row(id)!.textContent).toContain(TRANSLATIONS.en.syncedSuccess);
+      expect(fetch).not.toHaveBeenCalled();
     });
   });
 });

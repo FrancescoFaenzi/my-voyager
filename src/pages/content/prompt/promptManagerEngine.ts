@@ -11,7 +11,6 @@ import { promptStorageService } from '@/core/services/StorageService';
 import { CleanupPositions } from '@/core/types/cleanupPositions';
 import { StorageKeys } from '@/core/types/common';
 import type { CleanupManager } from '@/core/utils/cleanupManager';
-import { customWebsitesIncludeHost } from '@/core/utils/customWebsites';
 import { isExtensionContextInvalidatedError } from '@/core/utils/extensionContext';
 import type { PromptSiteAdapter } from '@/features/prompt/PromptSiteAdapter';
 import type { PromptIdentity } from '@/features/prompt/model/promptTextMatch';
@@ -54,15 +53,9 @@ const SLASH_TOGGLE: NativeFeatureToggle = {
   areas: ['sync'],
 };
 
-/** Whether the custom-website list covers `host`, a `location.host`-shaped value. */
-export async function readPromptCoverage(host: string): Promise<boolean> {
-  try {
-    const result = await chrome.storage.sync.get({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: [] });
-    return customWebsitesIncludeHost(result?.[StorageKeys.PROMPT_CUSTOM_WEBSITES], host);
-  } catch (error) {
-    warnUnlessInvalidated('Failed to read the custom-website list', error);
-    return false;
-  }
+/** Custom-website coverage is disabled so only Google AI surfaces run Prompt Manager. */
+export async function readPromptCoverage(_host: string): Promise<boolean> {
+  return false;
 }
 
 async function readSlashEnabled(): Promise<boolean> {
@@ -182,17 +175,8 @@ export function createPromptManagerEngine(
       await mountNativeFeature(cleanup, panel, lifetime);
     },
 
-    async followCoverage(host) {
-      const coverage = createNativeFeatureToggle(cleanup, {
-        ...panel,
-        toggle: {
-          key: StorageKeys.PROMPT_CUSTOM_WEBSITES,
-          isEnabled: (value) => customWebsitesIncludeHost(value, host),
-          areas: ['sync'],
-        },
-      });
-      follow(coverage);
-      await applyInitial(coverage, await readPromptCoverage(host), 'the Prompt Manager');
+    async followCoverage(_host) {
+      // Custom-website Prompt Manager injection is disabled outside Google AI hosts.
     },
   };
 }

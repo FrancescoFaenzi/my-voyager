@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,34 +9,18 @@ import type { OfficialPanelProps } from './officialPluginPanels';
 const DEFAULT_PORT = 3030;
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
-const POLL_INTERVAL_MS = 5000;
-const PROBE_TIMEOUT_MS = 200;
 const SUCCESS_MESSAGE_MS = 3000;
 
 function storedPort(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_PORT;
 }
 
-/**
- * Context Sync's port, IDE status and Sync button. Mounted only while its row
- * is on and shown, so the status polling and a Sync button never outlive the
- * switch (the row is the old Disabled / Manual mode). The sync request itself
- * lives above the panel (`useContextSyncRequest`), so a search that hides the
- * row mid-sync keeps it pending and its result.
- *
- * The local server is probed only while the panel is on screen. The card this
- * replaced probed whenever the popup opened with the feature on; the panel now
- * shows without an Options click, so opening the popup alone should not start
- * polling localhost.
- */
+/** Context Sync's port and IDE status (localhost probing disabled). */
 export function ContextSyncPanel({ values, write, contextSync, idPrefix, t }: OfficialPanelProps) {
   const port = storedPort(values[StorageKeys.CONTEXT_SYNC_PORT]);
   // What the field shows while typing; a cleared field is not a port to save.
   const [draft, setDraft] = useState(String(port));
-  const [isOnline, setIsOnline] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  // Without IntersectionObserver there is no telling, so the panel probes as the old card did.
-  const [onScreen, setOnScreen] = useState(() => typeof IntersectionObserver === 'undefined');
+  const isOnline = false;
   const syncing = contextSync?.syncing ?? false;
   const status = contextSync?.status ?? null;
   const dismiss = contextSync?.dismiss;
@@ -50,36 +34,6 @@ export function ContextSyncPanel({ values, write, contextSync, idPrefix, t }: Of
 
   useEffect(() => setDraft(String(port)), [port]);
 
-  const checkConnection = useCallback(async () => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-    try {
-      await fetch(`http://127.0.0.1:${port}/sync`, { method: 'GET', signal: controller.signal });
-      setIsOnline(true);
-    } catch {
-      setIsOnline(false);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }, [port]);
-
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((entries) =>
-      setOnScreen(entries.some((entry) => entry.isIntersecting)),
-    );
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!onScreen) return;
-    void checkConnection();
-    const interval = setInterval(() => void checkConnection(), POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [checkConnection, onScreen]);
-
   const handlePortChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const text = event.target.value;
     setDraft(text);
@@ -92,7 +46,7 @@ export function ContextSyncPanel({ values, write, contextSync, idPrefix, t }: Of
 
   const portId = `${idPrefix}-port`;
   return (
-    <div ref={rootRef} className="space-y-2.5">
+    <div className="space-y-2.5">
       <p className="text-muted-foreground text-[11px] leading-snug">
         {t('contextSyncDescription')}
       </p>

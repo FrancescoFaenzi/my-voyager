@@ -65,7 +65,6 @@ const AI_STUDIO_CAPABILITIES = {
     'slashPromptEnabled',
     'promptInsertOnClick',
     'promptDataMigration',
-    'customWebsites',
   ],
   general: ['remoteAnnouncementNotification', 'changelogBadgeMode'],
 } as const satisfies Partial<Record<NativePopupSectionId, SectionCapability>>;

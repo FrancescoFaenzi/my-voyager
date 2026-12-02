@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
-import { GOOGLE_OAUTH_RELAY_URL, runGoogleWebAuthFlow } from '../googleOAuthWebFlow';
+import { runGoogleWebAuthFlow } from '../googleOAuthWebFlow';
 
 const CHROME_ID = 'iifacdnjakkhjjiengaffnegbndgingi';
 const CHROME_REDIRECT = `https://${CHROME_ID}.chromiumapp.org/`;
@@ -26,10 +26,8 @@ async function sha256Base64Url(value: string): Promise<string> {
 }
 
 describe('runGoogleWebAuthFlow', () => {
-  it('sends Chromium through the relay and accepts only its own state', async () => {
-    const launch = answerWith(
-      (request) => `access_token=tok&expires_in=1800&state=${request.searchParams.get('state')}`,
-    );
+  it('returns null for Chromium instead of routing through an external OAuth relay', async () => {
+    const launch = vi.fn(async () => '');
 
     const granted = await runGoogleWebAuthFlow({
       clientId: 'web-client',
@@ -38,22 +36,8 @@ describe('runGoogleWebAuthFlow', () => {
       launch,
     });
 
-    expect(granted).toEqual({ accessToken: 'tok', expiresIn: 1800 });
-    const request = new URL(launch.mock.calls[0][0]);
-    expect(request.searchParams.get('redirect_uri')).toBe(GOOGLE_OAUTH_RELAY_URL);
-    expect(request.searchParams.get('response_type')).toBe('token');
-    expect(request.searchParams.get('state')).toMatch(new RegExp(`^${CHROME_ID}\\.[\\w-]{16,}$`));
-  });
-
-  it('drops a token whose state does not match the request', async () => {
-    const granted = await runGoogleWebAuthFlow({
-      clientId: 'web-client',
-      scopes: 'drive.file',
-      redirectURL: CHROME_REDIRECT,
-      launch: answerWith(() => `access_token=forged&state=${CHROME_ID}.someoneElsesNonce1234`),
-    });
-
     expect(granted).toBeNull();
+    expect(launch).not.toHaveBeenCalled();
   });
 
   it('uses the Firefox loopback with PKCE and exchanges the code', async () => {

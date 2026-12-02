@@ -125,18 +125,6 @@ export const POPUP_SETTINGS_SEARCH_ITEMS = [
     ['promptDataMigration', 'promptDataMigrationHint', 'pm_import', 'pm_export'],
     ['prompt import export backup migrate 提示词 导入 导出 迁移 备份'],
   ),
-  popupSearchTarget(
-    'promptManager',
-    'customWebsites',
-    [
-      'customWebsites',
-      'customWebsitesPlaceholder',
-      'geminiOnlyNotice',
-      'addWebsite',
-      'removeWebsite',
-    ],
-    ['prompt library vault snippets templates websites 提示词 指令 宝库 网站 模板'],
-  ),
   // Each topic card and each listed plugin is its own target, built from what the list shows
   // (officialPluginSearch.ts).
   popupSectionSearchTarget('general', ['generalOptions']),

@@ -482,6 +482,7 @@ export const OFFICIAL_PLUGIN_ENTRIES: readonly OfficialPluginEntry[] = [
       'syncMode',
     ],
     searchAliases: ['ide vscode cursor local server code context cobridge 上下文 代码 编辑器 本地'],
+    eligible: () => false,
     panel: 'contextSync',
   },
   // Gemini and AI Studio share one switch, as the batch delete rows do.

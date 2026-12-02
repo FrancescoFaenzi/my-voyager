@@ -432,7 +432,7 @@ describe('local Gemini timeline consumes the same data through the real plugin h
     },
   );
 
-  it.each(['enterprise URL', 'enterprise DOM', 'business host', 'custom coverage'] as const)(
+  it.each(['enterprise URL', 'enterprise DOM', 'business host'] as const)(
     '%s does not admit shared data consumers, while ordinary local CSS still runs',
     async (kind) => {
       const url =
@@ -442,8 +442,6 @@ describe('local Gemini timeline consumes the same data through the real plugin h
             ? `${location.href}?environment=enterprise`
             : location.href;
       if (kind === 'enterprise DOM') document.documentElement.dataset.environment = 'enterprise';
-      if (kind === 'custom coverage')
-        ext.seed('sync', { [StorageKeys.PROMPT_CUSTOM_WEBSITES]: ['google.com'] });
       const { importLocalPlugin } = await import('@/features/plugins/local/localPluginImport');
       const { enableLocalPluginIfUnchanged } =
         await import('@/features/plugins/local/localPluginStore');
@@ -479,7 +477,7 @@ describe('local Gemini timeline consumes the same data through the real plugin h
         mountEdgeNotice: async () => {},
         startEnterprisePanel: async () => {},
       });
-      expect(entry).toBe(kind === 'custom coverage' ? 'custom-coverage' : 'enterprise');
+      expect(entry).toBe('enterprise');
       admission.close();
       await settle(5000);
       expect(status(LOCAL)?.kind).not.toBe('mounted');

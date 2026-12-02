@@ -23,7 +23,6 @@ const sender: chrome.runtime.MessageSender = {
 const message = { type: 'gv.generatedUi.captureVisibleTab' };
 const screenshot = 'data:image/png;base64,AQID';
 const active = { id: 7 } as chrome.tabs.Tab;
-const other = { id: 8 } as chrome.tabs.Tab;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -41,33 +40,14 @@ function owner() {
   return createGeneratedUiCapture({ syncCustom: vi.fn(), syncPlugins: vi.fn() });
 }
 
-describe('generated UI capture authorization and active-tab ownership', () => {
-  it('does not capture an inactive sender', async () => {
-    query.mockResolvedValue([other]);
+describe('generated UI capture authorization and legacy cleanup', () => {
+  it('always disables tab capture without invoking captureVisibleTab', async () => {
+    query.mockResolvedValue([active]);
     expect(await owner().handle(message, sender)).toEqual({
       ok: false,
-      error: 'sender_not_active',
+      error: 'capture_unavailable',
     });
     expect(capture).not.toHaveBeenCalled();
-  });
-
-  it('discards a capture when the active tab changed while capture was in flight', async () => {
-    query.mockResolvedValueOnce([active]).mockResolvedValueOnce([other]);
-    expect(await owner().handle(message, sender)).toEqual({
-      ok: false,
-      error: 'sender_not_active',
-    });
-    expect(capture).toHaveBeenCalledOnce();
-    expect(query.mock.calls).toEqual([
-      [{ active: true, windowId: 3 }],
-      [{ active: true, windowId: 3 }],
-    ]);
-  });
-
-  it('returns the screenshot only when the sender owns the active tab before and after capture', async () => {
-    query.mockResolvedValue([active]);
-    expect(await owner().handle(message, sender)).toEqual({ ok: true, dataUrl: screenshot });
-    expect(capture).toHaveBeenCalledWith(3, { format: 'png' }, expect.any(Function));
   });
 
   it('reports capture unavailable when a popup has no source tab', async () => {
@@ -76,26 +56,13 @@ describe('generated UI capture authorization and active-tab ownership', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it('uses an existing optional grant without prompting again', async () => {
-    permissions.contains.mockResolvedValue(true);
+  it('returns ok: false for ensureCapturePermission without checking or requesting <all_urls>', async () => {
     expect(await owner().handle({ type: 'gv.generatedUi.ensureCapturePermission' }, {})).toEqual({
-      ok: true,
+      ok: false,
     });
-    expect(permissions.contains).toHaveBeenCalledWith({ origins: ['<all_urls>'] });
+    expect(permissions.contains).not.toHaveBeenCalled();
     expect(permissions.request).not.toHaveBeenCalled();
   });
-
-  it.each([true, false])(
-    'reports the actual result of the optional permission prompt: %s',
-    async (granted) => {
-      permissions.contains.mockResolvedValue(false);
-      permissions.request.mockResolvedValue(granted);
-      expect(await owner().handle({ type: 'gv.generatedUi.ensureCapturePermission' }, {})).toEqual({
-        ok: granted,
-      });
-      expect(permissions.request).toHaveBeenCalledWith({ origins: ['<all_urls>'] });
-    },
-  );
 
   it('removes a legacy broad grant once, marks cleanup, then repairs custom and plugin registrations in order', async () => {
     const key = StorageKeys.GENERATED_UI_CAPTURE_PERMISSION_CLEANUP_DONE;

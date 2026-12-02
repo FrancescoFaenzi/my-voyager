@@ -7,7 +7,7 @@ import {
 } from '@/core/utils/extensionContext';
 import { startPluginHost } from '@/features/plugins';
 import { createOfficialAdmission } from '@/features/plugins/runtime/officialAdmission';
-import { resolvePluginPlatformId } from '@/features/plugins/sites/registry';
+import { isStaticallyInjectedHost } from '@/features/plugins/sites/hostPolicy';
 import { SiteRegistry } from '@/features/plugins/sites/registry';
 import { initI18n } from '@/utils/i18n';
 
@@ -35,7 +35,7 @@ import { createOnboardingCoachmarks } from './onboardingCoachmarks';
 import { PageRetiredError, createPageSteps } from './pageInitSteps';
 import { ensureScheme, stopScheme } from './platformTheme/scheme';
 import { registerBuiltinNativeHandlers } from './pluginNativeRegistration';
-import { createPromptManagerEngine, readPromptCoverage } from './prompt/promptManagerEngine';
+import { createPromptManagerEngine } from './prompt/promptManagerEngine';
 import { resolvePromptSiteAdapter } from './prompt/resolvePromptSiteAdapter';
 import { createGeminiRendererStartup } from './rendererStartup';
 import { createSelectionStartup } from './selectionStartup';
@@ -52,7 +52,9 @@ window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
 });
 
-if (import.meta.env.VOYAGER_DEV_SETTINGS_BRIDGE) startDevSettingsBridge();
+if (import.meta.env.VOYAGER_DEV_SETTINGS_BRIDGE && isStaticallyInjectedHost(location.hostname)) {
+  startDevSettingsBridge();
+}
 
 const cleanupManager = new CleanupManager();
 // Aborted only when a newer copy retires this one, never on `beforeunload`
@@ -112,7 +114,7 @@ async function initializeFeatures(): Promise<void> {
   // return (custom coverage, Enterprise, AI Studio off) or failure below
   // leaves the official plugins it did not admit denied.
   try {
-    if (!hasValidExtensionContext()) {
+    if (!hasValidExtensionContext() || !isStaticallyInjectedHost(location.hostname)) {
       return;
     }
 
@@ -236,6 +238,7 @@ function handleVisibilityChange(): void {
 (function () {
   try {
     if (!hasValidExtensionContext()) return;
+    if (!isStaticallyInjectedHost(location.hostname)) return;
 
     // Before anything mounts: an orphan left by an extension reload/update
     // would otherwise keep its rail, panels and observers beside ours.
@@ -259,28 +262,14 @@ function handleVisibilityChange(): void {
       () => !hasValidExtensionContext(),
     );
 
-    // First, before every branch below and before any surface mounts. The host
-    // dialects this replaced were the page's own classes, already there, so a
-    // surface was styled the instant it appeared; the attribute only exists
-    // once we write it. It has to be here rather than inside
-    // initializeFeatures, which a plugin platform never reaches — that branch
-    // sets `initialized` precisely to keep out of it — and which a custom
-    // website leaves early. Resolving the bundled descriptor is synchronous.
     ensureScheme(SiteRegistry.createDefault().resolveByUrl(location.href)?.theme ?? null);
     cleanupManager.registerCleanupFunction(stopScheme, CleanupPositions.CleanupSchemeBridge);
 
-    const pluginPlatformId = resolvePluginPlatformId(location.href);
-    const isPluginSubframe = window.top !== window && pluginPlatformId !== null;
-
-    // Snow, rain and sakura are fullscreen canvas effects with no host-UI
-    // dependency. Keep them out of embedded plugin frames: those frames only
-    // need the declarative plugin host and would otherwise render a duplicate
-    // effect above their parent page.
     cleanupManager.registerCleanupFunction(
       registerBuiltinNativeHandlers(),
       CleanupPositions.CleanupVisualEffects,
     );
-    admitVisualEffectsForPage(officialAdmission, isPluginSubframe);
+    admitVisualEffectsForPage(officialAdmission, false);
 
     // Answer the background's ping so injectPluginScriptIntoOpenTabs can tell
     // a live content script from a missing/orphaned one and skip re-injecting
@@ -293,9 +282,9 @@ function handleVisibilityChange(): void {
 
     // Saved Library and cloud sync need the same account identity as highlights.
     // This bridge must exist even when optional Folder Manager code never starts.
-    if (!isPluginSubframe) void mountForPage(NATIVE_FEATURES.accountContextBridge);
+    void mountForPage(NATIVE_FEATURES.accountContextBridge);
 
-    if (!isPluginSubframe) void mountForPage(NATIVE_FEATURES.chatGptJump);
+    void mountForPage(NATIVE_FEATURES.chatGptJump);
 
     // Gemini and AI Studio send keys: one page coordinator that the native send
     // behavior and send plugins register on, so it exists before the host.
@@ -305,29 +294,12 @@ function handleVisibilityChange(): void {
       CleanupPositions.FlushDraftsBeforeUnload,
     );
 
-    // Plugin ecosystem host. Started up-front on EVERY page the content script is
-    // injected into (Gemini / AI Studio, and any site a user enabled a plugin for,
-    // e.g. claude.ai via dynamic registration). It self-detects the site adapter
-    // and only mounts plugins that match the current URL AND are enabled. Most
-    // builtin plugins ship disabled; the few on by default (pluginDefaults.ts)
-    // target their own plugin platform.
-    // Bind builtin "native function plugins" before the host starts, so
-    // PluginHost can run them when enabled on Claude/ChatGPT.
-    // Migrated Gemini/AI Studio features mount only after initializeFeatures admits them.
-    // Permanent page services retain their native lifetime. The host
-    // itself follows AI Studio's master switch (runtime/surfaceSwitch.ts), so
-    // "Voyager off on AI Studio" also keeps local plugins off there.
     cleanupManager.registerCleanupFunction(
       startPluginHost({ admission: officialAdmission }),
       CleanupPositions.CleanupPluginHost,
     );
 
-    // Cosmetic: on Claude / ChatGPT, re-skin Voyager's accent to the host
-    // platform's brand colour (injects --gv-pm-brand + a gv-platform-themed body
-    // class; CSS derives the rest). Applies the adapter's built-in colour at
-    // once, then lets an enabled plugin's declared theme override it live. No-op
-    // on Gemini / AI Studio.
-    if (!isPluginSubframe) void mountForPage(NATIVE_FEATURES.brandTheme);
+    void mountForPage(NATIVE_FEATURES.brandTheme);
 
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       if (isExtensionContextInvalidatedError(event.reason)) {
@@ -363,63 +335,14 @@ function handleVisibilityChange(): void {
       geminiInputs.handleStorageChange(changes, areaName);
     };
 
-    // Quick check: only run on supported websites
-    const hostname = location.hostname.toLowerCase();
-    const isSupportedSite =
-      hostname.includes('gemini.google.com') ||
-      hostname.includes('business.gemini.google') ||
-      hostname.includes('aistudio.google.com') ||
-      hostname.includes('aistudio.google.cn');
-    if (!isPluginSubframe && (isSupportedSite || pluginPlatformId)) {
-      void mountForPage(NATIVE_FEATURES.remoteAnnouncements);
-    }
+    void mountForPage(NATIVE_FEATURES.remoteAnnouncements);
 
     // Initialize KaTeX configuration early to suppress Unicode warnings
     // This must run before any formulas are rendered on the page
-    if (isSupportedSite) {
-      initKaTeXConfig();
-      // Initialize i18n early to ensure translations are available
-      initI18n().catch((e) => console.error('[Gemini Voyager] i18n init error:', e));
-      void mountForPage(NATIVE_FEATURES.storageQuotaWarning);
-    }
-
-    // Initialize i18n for plugin platforms (Claude/ChatGPT) so export translations load
-    if (pluginPlatformId && !isSupportedSite) {
-      initI18n().catch((e) => console.error('[Gemini Voyager] i18n init error:', e));
-    }
-
-    // If not a known site, check if it's a custom website (async)
-    if (!isSupportedSite) {
-      // Third-party plugin platforms (Claude / ChatGPT …): the plugin
-      // host and platform theme already ran above. Start the cross-site Voyager
-      // features that belong everywhere — currently just the Prompt Manager
-      // floating ball. Native function plugins such as formula-copy and input
-      // Vim are driven exclusively by PluginHost. Do NOT start Gemini-specific
-      // features (folders, timeline, export, width adjusters, …) here. We set
-      // `initialized` so the visibilitychange handler doesn't later fall into
-      // initializeFeatures() (which is Gemini/AI-Studio/custom-site shaped).
-      if (pluginPlatformId) {
-        initialized = true;
-        // No Gemini / AI Studio starter runs here, so no official feature is admitted.
-        officialAdmission.close();
-        if (isPluginSubframe) return;
-        // A research pack sent from Gemini with "Continue in …" lands here.
-        void mountForPage(NATIVE_FEATURES.researchPackReceiver);
-        // Same path as custom websites: the Prompt Manager mounts only while
-        // this host is in the user's custom-website list, which is what the
-        // popup's "enable Prompt Manager on <site>" toggle edits.
-        void promptManager.followCoverage(location.host);
-        // ChatGPT export and formula copy run only as their opt-in builtin
-        // plugins (voyager.chatgpt-export, voyager.formula-copy) under PluginHost.
-        return;
-      }
-
-      // Any other site runs only while a custom entry covers it.
-      void readPromptCoverage(location.host).then((covered) => {
-        if (covered) initializeFeatures();
-      });
-      return;
-    }
+    initKaTeXConfig();
+    // Initialize i18n early to ensure translations are available
+    initI18n().catch((e) => console.error('[Gemini Voyager] i18n init error:', e));
+    void mountForPage(NATIVE_FEATURES.storageQuotaWarning);
     chrome.storage?.onChanged?.addListener(onStorageChanged);
     cleanupManager.registerCleanupFunction(
       () => chrome.storage?.onChanged?.removeListener(onStorageChanged),

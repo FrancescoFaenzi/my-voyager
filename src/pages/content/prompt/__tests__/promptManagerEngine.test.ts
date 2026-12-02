@@ -199,88 +199,14 @@ describe('panel coverage', () => {
   const HOST = 'chatgpt.com';
   const covered = (websites: string[]) => setting(StorageKeys.PROMPT_CUSTOM_WEBSITES, websites);
 
-  it('mounts while the custom-website list covers the host and follows it live', async () => {
-    await engineFor(URL_).followCoverage(HOST);
-    expect(triggers()).toHaveLength(0);
-
-    emit(covered([HOST]), 'sync');
-    await vi.waitFor(() => expect(triggers()).toHaveLength(1));
-
-    emit(covered([]), 'sync');
-    await vi.waitFor(() => expect(triggers()).toHaveLength(0));
-
-    emit(covered([HOST]), 'sync');
-    await vi.waitFor(() => expect(triggers()).toHaveLength(1));
-  });
-
-  it('never leaves two panels when on, off and on land during one mount', async () => {
-    await engineFor(URL_).followCoverage(HOST);
-
-    emit(covered([HOST]), 'sync');
-    emit(covered([]), 'sync');
-    emit(covered([HOST]), 'sync');
-
-    await vi.waitFor(() => expect(triggers()).toHaveLength(1));
-    await settle();
-    expect(triggers()).toHaveLength(1);
-  });
-
-  it('unmounts when the site is switched off while the startup mount is in flight', async () => {
-    sync[StorageKeys.PROMPT_CUSTOM_WEBSITES] = [HOST];
-    const following = engineFor(URL_).followCoverage(HOST);
-    await vi.waitFor(() =>
-      expect(chrome.storage.sync.get).toHaveBeenCalledWith({ gvHidePromptManager: false }),
-    );
-
-    emit(covered([]), 'sync');
-    await following;
-
-    await vi.waitFor(() => expect(triggers()).toHaveLength(0));
-    await settle();
-    expect(triggers()).toHaveLength(0);
-  });
-
-  it('ignores a startup read older than a change already handled', async () => {
-    const release = holdSyncRead(StorageKeys.PROMPT_CUSTOM_WEBSITES);
-    const following = engineFor(URL_).followCoverage(HOST);
-    await vi.waitFor(() => expect(chrome.storage.onChanged.addListener).toHaveBeenCalled());
-
-    emit(covered([]), 'sync');
-    release([HOST]);
-    await following;
-    await settle();
-
-    expect(triggers()).toHaveLength(0);
-  });
-
-  it('keeps the mounted panel through local writes and changes that leave coverage alone', async () => {
+  it('never mounts on custom websites even when listed or updated in sync storage', async () => {
     sync[StorageKeys.PROMPT_CUSTOM_WEBSITES] = [HOST];
     await engineFor(URL_).followCoverage(HOST);
-    await vi.waitFor(() => expect(triggers()).toHaveLength(1));
-    const mounted = triggers()[0];
+    expect(triggers()).toHaveLength(0);
 
-    emit(covered([]), 'local');
-    emit(covered([HOST, 'example.com']), 'sync');
-    await settle();
-
-    expect(triggers()).toHaveLength(1);
-    expect(triggers()[0]).toBe(mounted);
-  });
-
-  it('stops a panel whose mount finishes after page teardown', async () => {
-    sync[StorageKeys.PROMPT_CUSTOM_WEBSITES] = [HOST];
-    const following = engineFor(URL_).followCoverage(HOST);
-    await vi.waitFor(() =>
-      expect(chrome.storage.sync.get).toHaveBeenCalledWith({ gvHidePromptManager: false }),
-    );
-
-    cleanup.executeCleanups();
-    await following;
-
-    await vi.waitFor(() => expect(triggers()).toHaveLength(0));
+    emit(covered([HOST]), 'sync');
     await settle();
     expect(triggers()).toHaveLength(0);
-    expect(chrome.storage.onChanged.removeListener).toHaveBeenCalled();
   });
 });
 

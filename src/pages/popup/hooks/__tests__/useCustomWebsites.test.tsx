@@ -99,30 +99,22 @@ describe('useCustomWebsites', () => {
       ? settings.handleAddWebsite()
       : settings.toggleQuickWebsite('example.com', false);
 
-  it('sanitizes legacy entries, retains either granted scheme and fails open on API errors', async () => {
-    mocks.contains.mockImplementation(async ({ origins }) => {
-      if (origins[0].includes('error.example')) throw new Error('Unavailable');
-      return origins[0] === 'http://*.example.com/*';
-    });
+  it('sanitizes legacy entries on hydrate without requesting permissions', async () => {
     await act(async () =>
       settings.hydrateFromStorage({
         [StorageKeys.PROMPT_CUSTOM_WEBSITES]: [
           ' HTTPS://WWW.Example.com/path ',
           'example.com',
           '<all_urls>',
-          'missing.example',
-          'error.example',
         ],
       }),
     );
 
-    expect(settings.customWebsites).toEqual(['example.com', 'error.example']);
+    expect(settings.customWebsites).toEqual(['example.com']);
     expect(
       write.mock.calls.map(([payload]) => payload[StorageKeys.PROMPT_CUSTOM_WEBSITES]),
-    ).toEqual([
-      ['example.com', 'missing.example', 'error.example'],
-      ['example.com', 'error.example'],
-    ]);
+    ).toEqual([['example.com']]);
+    expect(mocks.contains).not.toHaveBeenCalled();
     expect(mocks.request).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
@@ -139,107 +131,17 @@ describe('useCustomWebsites', () => {
   });
 
   it.each(['add', 'quick'] as const)(
-    'requests Firefox permission synchronously before %s persists',
+    'refuses %s without requesting host permissions or writing storage',
     async (action) => {
-      mocks.isFirefox.mockReturnValue(true);
-      act(() => settings.onWebsiteInputChange(' HTTPS://WWW.Example.com/path '));
-      let pending!: Promise<void>;
-      act(() => {
-        pending = start(action);
-      });
-      expect(events).toEqual(['request']);
-      expect(mocks.request).toHaveBeenCalledWith({
-        origins: ['https://*.example.com/*', 'http://*.example.com/*'],
-      });
-      await act(async () => pending);
-      expect(events).toEqual(['request', 'refresh', 'write']);
-      expect(settings.customWebsites).toEqual(['example.com']);
-      if (action === 'add') expect(settings.newWebsiteInput).toBe('');
-    },
-  );
-
-  it.each(['add', 'quick'] as const)('keeps Firefox denied %s out of storage', async (action) => {
-    mocks.isFirefox.mockReturnValue(true);
-    mocks.request.mockResolvedValue(false);
-    act(() => settings.onWebsiteInputChange('example.com'));
-    await act(async () => start(action));
-    expect(settings.customWebsites).toEqual([]);
-    expect(settings.newWebsiteInput).toBe('example.com');
-    expect(settings.websiteError).toBe('permissionDenied');
-    expect(write).not.toHaveBeenCalled();
-    expect(mocks.contains).not.toHaveBeenCalled();
-  });
-
-  it.each(['add', 'quick'] as const)(
-    'persists non-Firefox %s before requesting and rolls back a denial',
-    async (action) => {
-      mocks.contains.mockResolvedValueOnce(true);
-      await act(async () =>
-        settings.hydrateFromStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: ['keep.example'] }),
-      );
-      events = [];
-      mocks.request.mockImplementation(async () => {
-        events.push('request');
-        return false;
-      });
       act(() => settings.onWebsiteInputChange('example.com'));
-      let pending!: Promise<void>;
-      act(() => {
-        pending = start(action);
-      });
-      expect(events).toEqual(['write']);
-      await act(async () => pending);
-      expect(events).toEqual(['write', 'contains', 'request', 'write']);
-      expect(
-        write.mock.calls.map(([payload]) => payload[StorageKeys.PROMPT_CUSTOM_WEBSITES]),
-      ).toEqual([['keep.example', 'example.com'], ['keep.example']]);
-      expect(settings.customWebsites).toEqual(['keep.example']);
-      expect(settings.websiteError).toBe('permissionDenied');
-      if (action === 'add') expect(settings.newWebsiteInput).toBe('');
+      await act(async () => start(action));
+      expect(settings.customWebsites).toEqual([]);
+      expect(settings.websiteError).toBe('pluginUnsupportedPlatform');
+      expect(write).not.toHaveBeenCalled();
+      expect(mocks.contains).not.toHaveBeenCalled();
+      expect(mocks.request).not.toHaveBeenCalled();
     },
   );
-
-  it('reuses a non-Firefox grant and refreshes the active tab after persisting', async () => {
-    mocks.contains.mockImplementation(async () => {
-      events.push('contains');
-      return true;
-    });
-    act(() => settings.onWebsiteInputChange('example.com'));
-    await act(async () => settings.handleAddWebsite());
-    expect(events).toEqual(['write', 'contains', 'refresh']);
-    expect(mocks.request).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid and duplicate input without requesting permission or writing', async () => {
-    for (const input of ['', '<all_urls>', 'localhost']) {
-      act(() => settings.onWebsiteInputChange(input));
-      await act(async () => settings.handleAddWebsite());
-    }
-    expect(settings.websiteError).toBe('invalidUrl');
-    mocks.contains.mockResolvedValue(true);
-    await act(async () =>
-      settings.hydrateFromStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: ['example.com'] }),
-    );
-    act(() => settings.onWebsiteInputChange('https://www.example.com/path'));
-    expect(settings.websiteError).toBe('');
-    await act(async () => settings.handleAddWebsite());
-    expect(settings.websiteError).toBe('invalidUrl');
-    expect(write).not.toHaveBeenCalled();
-    expect(mocks.request).not.toHaveBeenCalled();
-  });
-
-  it('reports unsupported Firefox and request errors without saving a selection', async () => {
-    mocks.isFirefox.mockReturnValue(true);
-    mocks.supported.mockReturnValue(false);
-    await act(async () => settings.toggleQuickWebsite('example.com', false));
-    expect(settings.websiteError).toBe('pluginUnsupportedPlatform');
-    expect(mocks.request).not.toHaveBeenCalled();
-    mocks.supported.mockReturnValue(true);
-    mocks.request.mockRejectedValue(new Error('Request failed'));
-    await act(async () => settings.toggleQuickWebsite('example.com', false));
-    expect(settings.websiteError).toBe('permissionRequestFailed');
-    expect(write).not.toHaveBeenCalled();
-  });
 
   it.each(['remove', 'quick'] as const)(
     '%s preserves permissions required anywhere in the full plugin catalog',

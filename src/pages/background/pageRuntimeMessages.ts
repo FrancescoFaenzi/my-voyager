@@ -21,18 +21,13 @@ async function openSettingsPageFallback(sourceTabId?: number): Promise<void> {
 }
 
 export function handlePageRuntimeMessage(
-  message: { type: string; payload?: unknown; url?: unknown; data?: unknown; timeout?: unknown },
+  message: { type: string; payload?: unknown },
   sender: chrome.runtime.MessageSender,
 ): Promise<unknown> | null {
   if (
-    ![
-      LIBRARY_OPEN_MESSAGE,
-      FORM_FACTOR_MESSAGE,
-      'gv.account.resolve',
-      'gv.openPopup',
-      'gv.syncToIDE',
-      'gv.checkSyncStatus',
-    ].includes(message.type)
+    ![LIBRARY_OPEN_MESSAGE, FORM_FACTOR_MESSAGE, 'gv.account.resolve', 'gv.openPopup'].includes(
+      message.type,
+    )
   )
     return null;
   // Content scripts have no getPlatformInfo; they ask here (`core/utils/formFactor.ts`).
@@ -84,49 +79,6 @@ export function handlePageRuntimeMessage(
             error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
           };
         }
-      }
-    }
-
-    // Handle sync to IDE (bypasses page CSP)
-    if (message?.type === 'gv.syncToIDE') {
-      const url = String(message.url || '');
-      const data = message.data || [];
-      try {
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          mode: 'cors',
-          body: JSON.stringify(data),
-        });
-
-        if (!response.ok) {
-          return { ok: false, error: `HTTP ${response.status}` };
-        } else {
-          const result = await response.json();
-          return { ok: true, data: result };
-        }
-      } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
-      }
-    }
-
-    // Handle check sync server status (bypasses page CSP)
-    if (message?.type === 'gv.checkSyncStatus') {
-      const url = String(message.url || '');
-      const timeout = Number(message.timeout || 200);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeout);
-
-      try {
-        const response = await fetch(url, {
-          method: 'GET',
-          signal: controller.signal,
-        });
-        return { ok: response.ok };
-      } catch {
-        return { ok: false };
-      } finally {
-        clearTimeout(timeoutId);
       }
     }
   })();

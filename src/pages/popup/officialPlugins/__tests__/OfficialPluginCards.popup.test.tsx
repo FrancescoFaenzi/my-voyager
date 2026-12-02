@@ -323,26 +323,13 @@ describe('the official plugin topic cards', () => {
   });
 
   describe('the context sync options', () => {
-    it('probe the local server only once they are on screen', async () => {
+    it('hide the context sync row and never probe 127.0.0.1', async () => {
       sync[StorageKeys.CONTEXT_SYNC_ENABLED] = true;
       const fetch = vi.fn().mockResolvedValue({ ok: true });
       vi.stubGlobal('fetch', fetch);
-      const observers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
-      vi.stubGlobal(
-        'IntersectionObserver',
-        class {
-          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-            observers.push(callback);
-          }
-          observe() {}
-          disconnect() {}
-        },
-      );
       await mount();
-      expect(row(OFFICIAL_PLUGIN_IDS.geminiContextSync)!.textContent).toContain(en.syncServerPort);
+      expect(row(OFFICIAL_PLUGIN_IDS.geminiContextSync)).toBeNull();
       expect(fetch).not.toHaveBeenCalled();
-      await act(async () => observers.forEach((notify) => notify([{ isIntersecting: true }])));
-      expect(fetch).toHaveBeenCalledTimes(1);
     });
   });
 });

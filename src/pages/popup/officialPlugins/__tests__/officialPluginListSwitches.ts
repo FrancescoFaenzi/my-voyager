@@ -121,11 +121,6 @@ export const MOVED_SWITCHES = [
     key: StorageKeys.GV_GEMS_SIDEBAR_ENABLED,
     missing: true,
   },
-  {
-    id: OFFICIAL_PLUGIN_IDS.geminiContextSync,
-    key: StorageKeys.CONTEXT_SYNC_ENABLED,
-    missing: false,
-  },
   { id: OFFICIAL_PLUGIN_IDS.geminiTimeline, key: StorageKeys.GV_TIMELINE_ENABLED, missing: true },
   {
     id: OFFICIAL_PLUGIN_IDS.geminiMessageTimestamps,

@@ -78,41 +78,12 @@ describe('PromptManagerSettingsCard', () => {
     expect(props.settings.onChange).toHaveBeenCalledWith({ promptInsertOnClickEnabled: true });
   });
 
-  it('keeps quick choices, removal, input editing and Enter on the website controller', () => {
-    const quick = Array.from(container.querySelectorAll<HTMLButtonElement>('button[title]'));
-    expect(quick.map((item) => item.title)).toEqual([
-      'ChatGPT',
-      'Claude',
-      'DeepSeek',
-      'Qwen',
-      'Kimi',
-      'NotebookLM',
-      'Midjourney',
-    ]);
-    act(() => quick.find((item) => item.title === 'Claude')!.click());
-    expect(props.settings.toggleQuickWebsite).toHaveBeenCalledWith('claude.ai', true);
-    const remove = Array.from(container.querySelectorAll('button')).find(
-      (item) => item.textContent === 'removeWebsite',
-    )!;
-    act(() => remove.click());
-    expect(props.settings.handleRemoveWebsite).toHaveBeenCalledWith('claude.ai');
-    const input = container.querySelector<HTMLInputElement>('input[type="text"]')!;
-    expect(input.value).toBe('example.com');
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-        input,
-        'next.example',
-      );
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(props.settings.onWebsiteInputChange).toHaveBeenCalledWith('next.example');
-    expect(props.settings.handleAddWebsite).toHaveBeenCalledOnce();
-    expect(container.querySelector('p.text-destructive')?.textContent).toBe('permissionDenied');
+  it('does not render third-party or custom website buttons and inputs', () => {
+    expect(container.querySelectorAll('button[title]')).toHaveLength(0);
+    expect(container.querySelector('input[type="text"]')).toBeNull();
   });
 
-  it('retains the shared transfer panel and site-specific notice while applying search visibility', () => {
-    expect(container.textContent).toContain('geminiOnlyNotice');
+  it('retains the shared transfer panel while applying search visibility', () => {
     const exportButton = Array.from(container.querySelectorAll('button')).find(
       (item) => item.textContent === 'pm_export',
     )!;
@@ -122,11 +93,8 @@ describe('PromptManagerSettingsCard', () => {
       isPluginSite: true,
       isVisible: (id) => !['promptTriggerMascotLogo', 'promptDataMigration'].includes(id),
     });
-    expect(container.textContent).not.toContain('geminiOnlyNotice');
     expect(container.querySelector('#prompt-trigger-mascot-logo')).toBeNull();
     expect(container.querySelector('input[type="file"]')).toBeNull();
     expect(container.querySelector('#slash-prompt-enabled')).not.toBeNull();
-    render({ isVisible: (id) => id !== 'customWebsites' });
-    expect(container.querySelector('input[type="text"]')).toBeNull();
   });
 });

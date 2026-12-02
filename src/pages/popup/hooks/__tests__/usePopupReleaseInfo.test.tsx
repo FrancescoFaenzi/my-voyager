@@ -86,76 +86,39 @@ describe('usePopupReleaseInfo', () => {
     });
   };
 
-  it('leaves store installations to automatic updates without reading cache or fetching', async () => {
+  it('returns manifest version and GitHub release URL without fetching api.github.com', async () => {
     manifest = { ...manifest, update_url: 'https://clients2.google.com/service/update2/crx' };
     await render();
     expect(info.extVersion).toBe('1.8.3');
     expect(info.releaseUrl).toBe('https://github.com/voyager-crew/voyager/releases/tag/v1.8.3');
+    expect(info.normalizedLatestVersion).toBeNull();
+    expect(info.safariDmgUrl).toBeNull();
     expect(info.hasUpdate).toBe(false);
     expect(browser.storage.local.get).not.toHaveBeenCalled();
     expect(fetchRelease).not.toHaveBeenCalled();
   });
 
-  it('uses a fresh cached version without fetching or rewriting it', async () => {
-    vi.mocked(browser.storage.local.get).mockResolvedValue({
-      [cacheKey]: { version: 'v1.9.0', fetchedAt: now - 60 * minute },
-    });
-    await render();
-    expect(info.normalizedLatestVersion).toBe('1.9.0');
-    expect(info.latestReleaseUrl).toBe(
-      'https://github.com/voyager-crew/voyager/releases/tag/v1.9.0',
-    );
-    expect(fetchRelease).not.toHaveBeenCalled();
-    expect(browser.storage.local.set).not.toHaveBeenCalled();
-  });
-
-  it('fetches a replacement when the six-hour version cache expires', async () => {
+  it('never fetches api.github.com even without update_url or stale cache', async () => {
     vi.mocked(browser.storage.local.get).mockResolvedValue({
       [cacheKey]: { version: 'v1.9.0', fetchedAt: now - 360 * minute },
     });
     await render();
-    expect(fetchRelease).toHaveBeenCalledExactlyOnceWith(
-      'https://api.github.com/repos/voyager-crew/voyager/releases/latest',
-      { headers: { Accept: 'application/vnd.github+json' } },
-    );
-    expect(info.normalizedLatestVersion).toBe('1.9.1');
-    expect(browser.storage.local.set).toHaveBeenCalledExactlyOnceWith({
-      [cacheKey]: { version: 'v1.9.1', fetchedAt: now },
-    });
-  });
-
-  it('does not check Safari releases when its build flag is disabled', async () => {
-    await render(true);
+    expect(info.normalizedLatestVersion).toBeNull();
     expect(info.hasUpdate).toBe(false);
-    expect(browser.storage.local.get).not.toHaveBeenCalled();
-    expect(fetchRelease).not.toHaveBeenCalled();
-  });
-
-  it('waits thirty minutes before retrying a Safari release without a DMG', async () => {
-    vi.stubEnv('ENABLE_SAFARI_UPDATE_CHECK', 'true');
-    vi.mocked(browser.storage.local.get).mockResolvedValue({
-      [cacheKey]: { version: 'v1.9.0', fetchedAt: now - 29 * minute, dmgUrl: null },
-    });
-    await render(true);
-    expect(info.normalizedLatestVersion).toBe('1.9.0');
-    expect(info.safariDmgUrl).toBeNull();
-    expect(info.hasUpdate).toBe(true);
     expect(fetchRelease).not.toHaveBeenCalled();
     expect(browser.storage.local.set).not.toHaveBeenCalled();
   });
 
-  it('refreshes and caches the Safari DMG after the thirty-minute retry interval', async () => {
+  it('never checks Safari GitHub releases even if env flag is stubbed true', async () => {
     vi.stubEnv('ENABLE_SAFARI_UPDATE_CHECK', 'true');
     vi.mocked(browser.storage.local.get).mockResolvedValue({
       [cacheKey]: { version: 'v1.9.0', fetchedAt: now - 30 * minute, dmgUrl: null },
     });
     await render(true);
-    expect(fetchRelease).toHaveBeenCalledOnce();
-    expect(info.normalizedLatestVersion).toBe('1.9.1');
-    expect(info.safariDmgUrl).toBe(dmgUrl);
-    expect(info.hasUpdate).toBe(true);
-    expect(browser.storage.local.set).toHaveBeenCalledExactlyOnceWith({
-      [cacheKey]: { version: 'v1.9.1', fetchedAt: now, dmgUrl },
-    });
+    expect(info.normalizedLatestVersion).toBeNull();
+    expect(info.safariDmgUrl).toBeNull();
+    expect(info.hasUpdate).toBe(false);
+    expect(browser.storage.local.get).not.toHaveBeenCalled();
+    expect(fetchRelease).not.toHaveBeenCalled();
   });
 });

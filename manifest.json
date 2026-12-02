@@ -41,7 +41,6 @@
     "https://lh3.google.com/*",
     "https://*.ggpht.com/*"
   ],
-  "optional_host_permissions": ["https://chatgpt.com/*", "http://127.0.0.1/*", "<all_urls>"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; worker-src 'self'"
   },
@@ -87,7 +86,6 @@
         "mascot-logo.png",
         "katex-config.js",
         "fetchInterceptor.js",
-        "claude-usage-observer.js",
         "response-complete-observer.js",
         "usage-observer.js",
         "conversation-history-observer.js",
@@ -97,7 +95,12 @@
         "assets/KaTeX_*",
         "assets/*.png"
       ],
-      "matches": ["<all_urls>"]
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://business.gemini.google/*",
+        "https://aistudio.google.com/*",
+        "https://aistudio.google.cn/*"
+      ]
     }
   ]
 }

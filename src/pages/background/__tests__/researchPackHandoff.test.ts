@@ -44,46 +44,52 @@ const isGemini = (sender: chrome.runtime.MessageSender) =>
   sender.tab?.url?.startsWith('https://gemini.google.com/') === true;
 
 describe('research pack handoff messages in the background', () => {
-  it('opens only for a Gemini sender, next to its tab', async () => {
-    const broker = fakeBroker();
-    const message = { type: HANDOFF_MESSAGES.open, target: 'claude', markdown: 'pack' };
-
-    await expect(
-      handleResearchPackHandoffMessage(broker, message, chatgptSender(9), isGemini),
-    ).resolves.toMatchObject({ ok: false });
-    expect(broker.open).not.toHaveBeenCalled();
-
-    await handleResearchPackHandoffMessage(broker, message, geminiSender, isGemini);
-    expect(broker.open).toHaveBeenCalledWith('claude', 'pack', { tabId: 7, index: 3, windowId: 1 });
-  });
-
-  it('claims for the sending tab, never a tab the page names', async () => {
+  it('refuses cross-model open and reports unavailable status without opening tabs', async () => {
     const broker = fakeBroker();
 
-    await handleResearchPackHandoffMessage(
-      broker,
-      { type: HANDOFF_MESSAGES.claim, tabId: 1 },
-      chatgptSender(42),
-      isGemini,
-    );
-    expect(broker.claim).toHaveBeenCalledWith(42, 'https://chatgpt.com/');
-  });
-
-  it('refuses a claim from a subframe or another extension', async () => {
-    const broker = fakeBroker();
-    const claim = { type: HANDOFF_MESSAGES.claim };
-
-    await expect(
-      handleResearchPackHandoffMessage(broker, claim, chatgptSender(42, 2), isGemini),
-    ).resolves.toEqual({ ok: false });
     await expect(
       handleResearchPackHandoffMessage(
         broker,
-        claim,
-        { ...chatgptSender(42), id: 'other-extension' },
+        { type: HANDOFF_MESSAGES.status },
+        geminiSender,
+        isGemini,
+      ),
+    ).resolves.toEqual({ chatgpt: false, claude: false });
+
+    await expect(
+      handleResearchPackHandoffMessage(
+        broker,
+        { type: HANDOFF_MESSAGES.open, target: 'claude', markdown: 'pack' },
+        geminiSender,
+        isGemini,
+      ),
+    ).resolves.toEqual({ ok: false, reason: 'unavailable' });
+
+    expect(broker.open).not.toHaveBeenCalled();
+  });
+
+  it('refuses peek and claim for third-party tabs', async () => {
+    const broker = fakeBroker();
+
+    await expect(
+      handleResearchPackHandoffMessage(
+        broker,
+        { type: HANDOFF_MESSAGES.peek },
+        chatgptSender(42),
+        isGemini,
+      ),
+    ).resolves.toEqual({ ok: false, pending: null });
+
+    await expect(
+      handleResearchPackHandoffMessage(
+        broker,
+        { type: HANDOFF_MESSAGES.claim, tabId: 1 },
+        chatgptSender(42),
         isGemini,
       ),
     ).resolves.toEqual({ ok: false });
+
+    expect(broker.peek).not.toHaveBeenCalled();
     expect(broker.claim).not.toHaveBeenCalled();
   });
 
@@ -105,19 +111,10 @@ describe('whether Voyager can receive on the target', () => {
     registeredMatches: vi.fn(async () => registrations),
   });
 
-  it('needs the host permission and a registered content script covering the new chat', async () => {
+  it('always reports handoff receivers as not ready outside Google', async () => {
     await expect(
       isHandoffReceiverReady('chatgpt', api(true, [['https://chatgpt.com/*']])),
-    ).resolves.toBe(true);
-    await expect(
-      isHandoffReceiverReady('claude', api(true, [['https://*.frame.claudeusercontent.com/*']])),
     ).resolves.toBe(false);
-    await expect(
-      isHandoffReceiverReady('chatgpt', api(false, [['https://chatgpt.com/*']])),
-    ).resolves.toBe(false);
-  });
-
-  it('reads a browser that cannot list registrations as not ready', async () => {
     await expect(isHandoffReceiverReady('claude', api(true, undefined))).resolves.toBe(false);
   });
 });

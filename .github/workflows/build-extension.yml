@@ -2,7 +2,7 @@ name: Build Chrome Extension
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -35,10 +35,39 @@ jobs:
           name: voyager-chrome-extension
           path: dist_chrome/
 
+      - name: Archive legacy multi-site release if still on rolling latest tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view v2.2.1-multi-site >/dev/null 2>&1 && gh release view latest >/dev/null 2>&1; then
+            mkdir -p /tmp/legacy-release
+            gh release download latest --dir /tmp/legacy-release -p 'voyager-chrome-extension.zip'
+            gh release create v2.2.1-multi-site /tmp/legacy-release/voyager-chrome-extension.zip \
+              --target v2.2.1-multi-site \
+              --title "Legacy Multi-Site Hardened Build (v2.2.1-multi-site)" \
+              --notes "Preserved previous multi-site hardened build from commit \`789bc2da\` (originally published 2026-11-21) prior to scoping the extension strictly to Google Gemini & AI Studio." \
+              --latest=false
+            gh release delete latest --yes --cleanup-tag
+          fi
+
+      - name: Compute release metadata
+        id: meta
+        run: |
+          VERSION=$(bun -e "const pkg = await Bun.file('package.json').json(); console.log(pkg.version);")
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "tag=v${VERSION}-google-only-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "title=Voyager Google-Only v${VERSION} (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
+
       - name: Publish Public Release Asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Latest Hardened Build
-          body: Automated zero-egress Chrome extension build from `main`.
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
+          make_latest: 'true'
+          body: |
+            Automated zero-egress, Google-ecosystem-only Chrome extension build from `main` (`${{ github.sha }}`).
+
+            - Scoped strictly to Google Gemini (`gemini.google.com`, `business.gemini.google`) and Google AI Studio (`aistudio.google.com`, `aistudio.google.cn`)
+            - Completely inert outside Google hosts
           files: voyager-chrome-extension.zip

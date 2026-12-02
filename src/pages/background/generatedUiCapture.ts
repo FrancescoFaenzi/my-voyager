@@ -12,35 +12,8 @@ export function createGeneratedUiCapture(reconcile: {
   syncCustom(): Promise<void>;
   syncPlugins(): Promise<void>;
 }) {
-  // Generated UI screenshots are best-effort; export continues when Chrome denies capture.
-  function captureVisibleTab(windowId: number): Promise<string> {
-    return new Promise((resolve, reject) => {
-      chrome.tabs.captureVisibleTab(windowId, { format: 'png' }, (dataUrl) => {
-        const error = chrome.runtime.lastError?.message;
-        if (error || !dataUrl) {
-          reject(new Error(error || 'capture_failed'));
-          return;
-        }
-        resolve(dataUrl);
-      });
-    });
-  }
-
   async function ensureGeneratedUiCapturePermission(): Promise<boolean> {
-    if (!browser.permissions?.contains || !browser.permissions?.request) return false;
-    try {
-      if (
-        await browser.permissions.contains({ origins: GENERATED_UI_CAPTURE_PERMISSION_ORIGINS })
-      ) {
-        return true;
-      }
-      return await browser.permissions.request({
-        origins: GENERATED_UI_CAPTURE_PERMISSION_ORIGINS,
-      });
-    } catch (error) {
-      console.warn('[Background] Generated UI screenshot permission request failed:', error);
-      return false;
-    }
+    return false;
   }
 
   async function cleanupLegacyGeneratedUiCapturePermission(): Promise<void> {
@@ -71,7 +44,7 @@ export function createGeneratedUiCapture(reconcile: {
 
   function handle(
     message: { type: string; payload?: unknown },
-    sender: chrome.runtime.MessageSender,
+    _sender: chrome.runtime.MessageSender,
   ): Promise<unknown> | null {
     if (
       message.type !== 'gv.generatedUi.ensureCapturePermission' &&
@@ -86,34 +59,7 @@ export function createGeneratedUiCapture(reconcile: {
       }
 
       if (message?.type === 'gv.generatedUi.captureVisibleTab') {
-        const windowId = sender.tab?.windowId;
-        const senderTabId = sender.tab?.id;
-        if (
-          typeof windowId !== 'number' ||
-          typeof senderTabId !== 'number' ||
-          !chrome.tabs?.captureVisibleTab
-        ) {
-          return { ok: false, error: 'capture_unavailable' };
-        }
-
-        try {
-          const [activeTab] = await chrome.tabs.query({ active: true, windowId });
-          if (activeTab?.id !== senderTabId) {
-            return { ok: false, error: 'sender_not_active' };
-          }
-
-          const dataUrl = await captureVisibleTab(windowId);
-          const [activeTabAfterCapture] = await chrome.tabs.query({ active: true, windowId });
-          if (activeTabAfterCapture?.id !== senderTabId) {
-            return { ok: false, error: 'sender_not_active' };
-          }
-          return { ok: true, dataUrl };
-        } catch (error) {
-          return {
-            ok: false,
-            error: error instanceof Error ? error.message : String(error),
-          };
-        }
+        return { ok: false, error: 'capture_unavailable' };
       }
 
       if (message?.type === SAFARI_CLIPBOARD_IMAGE_COPY_REQUEST) {

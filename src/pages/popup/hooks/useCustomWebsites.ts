@@ -3,12 +3,7 @@ import { useCallback, useState } from 'react';
 import browser from 'webextension-polyfill';
 
 import { StorageKeys } from '@/core/types/common';
-import { isFirefox, supportsOptionalHostPermissions } from '@/core/utils/browser';
-import {
-  customWebsiteOriginPatterns,
-  normalizeCustomWebsite,
-  sanitizeCustomWebsites,
-} from '@/core/utils/customWebsites';
+import { customWebsiteOriginPatterns, sanitizeCustomWebsites } from '@/core/utils/customWebsites';
 import { pluginsToOriginPatterns } from '@/features/plugins/runtime/siteRegistration';
 import { matchesAnyPattern, patternWithinAny } from '@/features/plugins/sites/matchPattern';
 import type { PluginManifest } from '@/features/plugins/types';
@@ -30,13 +25,8 @@ function originPatternsForDomain(domain: string): string[] | null {
   }
 }
 
-/** Prompt Manager website coverage and its shared optional host permissions. */
-export function useCustomWebsites({
-  t,
-  pluginManifests,
-  refreshActiveTabContext,
-  writeSyncStorage,
-}: CustomWebsitesOptions) {
+/** Prompt Manager website coverage (non-Google additions disabled; keeps legacy cleanup). */
+export function useCustomWebsites({ t, pluginManifests, writeSyncStorage }: CustomWebsitesOptions) {
   const [customWebsites, setCustomWebsites] = useState<string[]>([]);
   const [newWebsiteInput, setNewWebsiteInput] = useState('');
   const [websiteError, setWebsiteError] = useState('');
@@ -53,73 +43,8 @@ export function useCustomWebsites({
       ) {
         void writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: loaded });
       }
-
-      // A denied prompt may close the popup before its optimistic write is rolled back.
-      void (async () => {
-        if (!loaded.length || !browser.permissions?.contains) return;
-        const hasAnyPermission = async (domain: string) => {
-          try {
-            const origins = customWebsiteOriginPatterns(domain);
-            if (!origins) return false;
-            for (const origin of origins) {
-              if (await browser.permissions.contains({ origins: [origin] })) return true;
-            }
-            return false;
-          } catch {
-            return true; // Avoid destructive cleanup on unexpected permission API errors.
-          }
-        };
-        const filtered = (
-          await Promise.all(
-            loaded.map(async (domain) => ({ domain, ok: await hasAnyPermission(domain) })),
-          )
-        )
-          .filter((item) => item.ok)
-          .map((item) => item.domain);
-        if (filtered.length !== loaded.length) {
-          setCustomWebsites(filtered);
-          await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: filtered });
-        }
-      })();
     },
     [writeSyncStorage],
-  );
-
-  const requestCustomWebsitePermission = useCallback(
-    async (domain: string): Promise<boolean> => {
-      const origins = originPatternsForDomain(domain);
-      if (!origins) {
-        setWebsiteError(t('invalidUrl'));
-        return false;
-      }
-      if (!browser.permissions?.request || !browser.permissions?.contains) {
-        setWebsiteError(t('permissionRequestFailed'));
-        return false;
-      }
-      if (!supportsOptionalHostPermissions()) {
-        setWebsiteError(t('pluginUnsupportedPlatform'));
-        return false;
-      }
-      try {
-        // Firefox must request directly in the user gesture, before any awaited API.
-        if (!isFirefox()) {
-          const alreadyGranted = await browser.permissions.contains({ origins });
-          if (alreadyGranted) {
-            await refreshActiveTabContext();
-            return true;
-          }
-        }
-        const granted = await browser.permissions.request({ origins });
-        if (!granted) setWebsiteError(t('permissionDenied'));
-        else await refreshActiveTabContext();
-        return granted;
-      } catch (error) {
-        console.error('[Gemini Voyager] Failed to request permissions for custom website:', error);
-        setWebsiteError(t('permissionRequestFailed'));
-        return false;
-      }
-    },
-    [refreshActiveTabContext, t],
   );
 
   const revokeCustomWebsitePermission = useCallback(
@@ -130,7 +55,6 @@ export function useCustomWebsites({
         .trim()
         .toLowerCase()
         .replace(/^www\./, '');
-      // Shared domains keep their grant even if the matching plugin is disabled.
       if (
         normalized &&
         pluginManifests.some((plugin) =>
@@ -138,7 +62,6 @@ export function useCustomWebsites({
         )
       )
         return;
-      // A `*.deepseek.com` grant also serves `chat.deepseek.com` plugins and remaining subdomain sites.
       const stillNeeded = [
         ...pluginsToOriginPatterns(pluginManifests),
         ...remainingWebsites.flatMap((website) => originPatternsForDomain(website) ?? []),
@@ -159,34 +82,8 @@ export function useCustomWebsites({
   }, []);
 
   const handleAddWebsite = useCallback(async (): Promise<void> => {
-    setWebsiteError('');
-    if (!newWebsiteInput.trim()) return;
-    const normalized = normalizeCustomWebsite(newWebsiteInput);
-    if (!normalized || customWebsites.includes(normalized)) {
-      setWebsiteError(t('invalidUrl'));
-      return;
-    }
-    if (isFirefox()) {
-      const granted = await requestCustomWebsitePermission(normalized);
-      if (!granted) return;
-      const updated = [...customWebsites, normalized];
-      setCustomWebsites(updated);
-      await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: updated });
-      setNewWebsiteInput('');
-      return;
-    }
-
-    // Other browsers persist first because the permission prompt may close the popup.
-    const updated = [...customWebsites, normalized];
-    setCustomWebsites(updated);
-    await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: updated });
-    setNewWebsiteInput('');
-    const granted = await requestCustomWebsitePermission(normalized);
-    if (!granted) {
-      setCustomWebsites(customWebsites);
-      await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: customWebsites });
-    }
-  }, [newWebsiteInput, customWebsites, t, requestCustomWebsitePermission, writeSyncStorage]);
+    setWebsiteError(t('pluginUnsupportedPlatform'));
+  }, [t]);
 
   const handleRemoveWebsite = useCallback(
     async (website: string): Promise<void> => {
@@ -201,35 +98,12 @@ export function useCustomWebsites({
   const toggleQuickWebsite = useCallback(
     async (domain: string, isEnabled: boolean): Promise<void> => {
       if (isEnabled) {
-        const updated = customWebsites.filter((entry) => entry !== domain);
-        setCustomWebsites(updated);
-        await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: updated });
-        await revokeCustomWebsitePermission(domain, updated);
+        await handleRemoveWebsite(domain);
         return;
       }
-      if (isFirefox()) {
-        const granted = await requestCustomWebsitePermission(domain);
-        if (!granted) return;
-        const updated = [...customWebsites, domain];
-        setCustomWebsites(updated);
-        await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: updated });
-        return;
-      }
-      const updated = [...customWebsites, domain];
-      setCustomWebsites(updated);
-      await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: updated });
-      const granted = await requestCustomWebsitePermission(domain);
-      if (!granted) {
-        setCustomWebsites(customWebsites);
-        await writeSyncStorage({ [StorageKeys.PROMPT_CUSTOM_WEBSITES]: customWebsites });
-      }
+      setWebsiteError(t('pluginUnsupportedPlatform'));
     },
-    [
-      customWebsites,
-      requestCustomWebsitePermission,
-      revokeCustomWebsitePermission,
-      writeSyncStorage,
-    ],
+    [handleRemoveWebsite, t],
   );
 
   return {

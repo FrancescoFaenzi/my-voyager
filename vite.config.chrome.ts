@@ -106,7 +106,6 @@ export const chromeManifest = {
   // Injected here so the shared base manifest stays cross-browser clean.
   permissions: [
     ...((baseManifest as { permissions?: string[] }).permissions ?? []),
-    'declarativeContent',
     // unlimitedStorage has no Chrome/Edge permission warning. Keep it required
     // so every install gets predictable local capacity; Voyager's own
     // 25/50/100 MB soft cap still bounds actual usage.

@@ -163,8 +163,6 @@ const HANDLED_BACKGROUND_MESSAGE_TYPES = new Set([
   'gv.sync.setMode',
   'gv.sync.setProvider',
   'gv.openPopup',
-  'gv.syncToIDE',
-  'gv.checkSyncStatus',
   // Local Bridge (bridge/bridgeRuntimeMessages.ts checks each sender)
   'gv.bridge.pairIntent',
   'gv.bridge.pair',

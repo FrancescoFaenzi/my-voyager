@@ -1,20 +1,12 @@
 /**
  * Google OAuth through `identity.launchWebAuthFlow`.
  *
- * Google only verifies a brand whose redirect URIs live on domains we own, so
- * no `*.chromiumapp.org` or `*.extensions.allizom.org` URI may be registered.
- *
- * - Chromium sends Google to a static relay on voyager.nagi.fun
- *   (`docs/public/oauth/callback/`). The relay forwards the whole response to
- *   `https://<id>.chromiumapp.org/`, where launchWebAuthFlow catches it.
- *   Chromium does not check the `redirect_uri` parameter, only the final hop.
- * - Firefox rejects any `redirect_uri` that is not `getRedirectURL()` or its
- *   loopback `http://127.0.0.1/mozoauth2/<hash>` (child/ext-identity.js), so it
- *   uses the loopback with a Desktop OAuth client and the code flow with PKCE.
- *   Firefox cancels that request before it leaves the browser.
+ * Chrome uses native `chrome.identity.getAuthToken`. External OAuth relay hosts
+ * are disabled so token exchanges never pass through non-Google origins.
+ * Firefox rejects any `redirect_uri` that is not `getRedirectURL()` or its
+ * browser-intercepted loopback `http://127.0.0.1/mozoauth2/<hash>`.
  */
 
-export const GOOGLE_OAUTH_RELAY_URL = 'https://voyager.nagi.fun/oauth/callback/';
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const DEFAULT_EXPIRES_IN_SECONDS = 3600;
@@ -177,13 +169,7 @@ export async function runGoogleWebAuthFlow(
 ): Promise<GoogleAccessToken | null> {
   const redirect = classifyRedirect(options.redirectURL);
   if (redirect.kind === 'chromium') {
-    // The relay reads the extension id from `state` and only forwards to its
-    // allowlist; the nonce ties the answer to this request.
-    return implicitFlow(
-      options,
-      GOOGLE_OAUTH_RELAY_URL,
-      `${redirect.extensionId}.${randomToken()}`,
-    );
+    return null;
   }
   const desktopClient = options.desktopClient ?? FIREFOX_DESKTOP_OAUTH_CLIENT;
   if (redirect.kind === 'firefox' && desktopClient.id && desktopClient.secret) {

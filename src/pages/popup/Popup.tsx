@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 
-import { Card } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { StorageKeys } from '@/core/types/common';
 import {
@@ -9,13 +9,9 @@ import {
   supportsExtensionNotifications,
 } from '@/core/utils/browser';
 import { isRTLLanguage } from '@/core/utils/rtl';
-import { getFolderPlatformForHost } from '@/features/folder/platforms';
-import { CHATGPT_EXPORT_PLUGIN_ID } from '@/features/plugins/builtin/chatgptExport/openMessage';
 import { OFFICIAL_PLUGIN_IDS } from '@/features/plugins/sites/featureOwners';
-import { isPluginEnabled } from '@/features/plugins/storage/pluginDefaults';
 
 import { AiStudioEnableCard } from './components/AiStudioEnableCard';
-import { CatalogTimelineOptions } from './components/CatalogTimelineOptions';
 import { CloudSyncSettings } from './components/CloudSyncSettings';
 import { DiagnosticsExportCard } from './components/DiagnosticsExportCard';
 import { FolderSettingsCard } from './components/FolderSettingsCard';
@@ -23,7 +19,6 @@ import { GeneralSettingsCard } from './components/GeneralSettingsCard';
 import { KeyboardShortcutSettings } from './components/KeyboardShortcutSettings';
 import { NativeHealthNotice } from './components/NativeHealthNotice';
 import { NativeLocalPluginsSection } from './components/NativeLocalPluginsSection';
-import { PluginSiteSettings } from './components/PluginSiteSettings';
 import { PopupFooter } from './components/PopupFooter';
 import { PopupHeader } from './components/PopupHeader';
 import { PopupLayoutSettings } from './components/PopupLayoutSettings';
@@ -38,10 +33,6 @@ import { StorageQuotaCard } from './components/StorageQuotaCard';
 import { ToolbarPinHint } from './components/ToolbarPinHint';
 import { UndoToast } from './components/UndoToast';
 import { useActivePopupTab } from './hooks/useActivePopupTab';
-import {
-  catalogTimelineSettingKeys,
-  useCatalogTimelineSettings,
-} from './hooks/useCatalogTimelineSettings';
 import { useFolderPopupSettings } from './hooks/useFolderPopupSettings';
 import { useFolderStructureCopy } from './hooks/useFolderStructureCopy';
 import { useGeneralPopupSettings } from './hooks/useGeneralPopupSettings';
@@ -59,15 +50,12 @@ import {
 import { usePopupSettingsHydration } from './hooks/usePopupSettingsHydration';
 import { usePromptDataTransfer } from './hooks/usePromptDataTransfer';
 import { usePromptManagerSettings } from './hooks/usePromptManagerSettings';
-import { useSitePluginRuns } from './hooks/useSitePluginRuns';
 import { useUndoToast } from './hooks/useUndoToast';
 import { OfficialPluginCards } from './officialPlugins/OfficialPluginCards';
-import { PluginSiteOfficialRows } from './officialPlugins/PluginSiteOfficialRows';
 import { useContextSyncRequest } from './officialPlugins/useContextSyncRequest';
 import { useOfficialPluginList } from './officialPlugins/useOfficialPluginList';
 import { writePopupSyncStorage } from './utils/popupStorage';
 import { isPluginPopupSite } from './utils/siteMode';
-import { canUseVisualEffects } from './utils/visualEffectsAvailability';
 
 interface PopupProps {
   sourceTabId?: number;
@@ -104,36 +92,14 @@ export default function Popup({ sourceTabId }: PopupProps = {}) {
   const canUseSystemNotifications = supportsExtensionNotifications();
   const currentPlatformLabel = isAIStudio ? t('platformAIStudio') : t('platformGemini');
   const isPluginSite = isPluginPopupSite(tab.activeUrl, plugins.siteScopedManifests);
-  const activeSiteDomain = useMemo(() => {
-    try {
-      return new URL(tab.activeUrl).host.replace(/^www\./, '').toLowerCase();
-    } catch {
-      return '';
-    }
-  }, [tab.activeUrl]);
   const theme = usePopupBrandTheme({
-    activeUrl: tab.activeUrl,
+    activeUrl: isPluginSite ? '' : tab.activeUrl,
     pluginManifests: plugins.pluginManifests,
     pluginSiteOverride: plugins.pluginSiteOverride,
   });
   const release = usePopupReleaseInfo(isSafariBrowser);
 
   // These owners remain mounted while search hides cards or an auxiliary view opens.
-  // A catalog rail runs on its timeline plugin's settings and its own placement keys, so the
-  // options under its plugin row edit those on such a site instead of Gemini's.
-  const catalogTimeline = useCatalogTimelineSettings({
-    activeUrl: tab.activeUrl,
-    siteOverride: plugins.pluginSiteOverride,
-    manifests: plugins.siteScopedManifests,
-    pluginState: plugins.pluginState,
-    writeSyncStorage: writePopupSyncStorage,
-    // Every timeline shares Gemini's message-times switch, which is its own Plugins row there.
-    messageTimestamps: {
-      enabled: officialPlugins.panelValues[StorageKeys.GV_SHOW_MESSAGE_TIMESTAMPS] === true,
-      set: (enabled) =>
-        officialPlugins.setEnabled(OFFICIAL_PLUGIN_IDS.geminiMessageTimestamps, enabled),
-    },
-  });
   const folder = useFolderPopupSettings({
     activeAccountPlatform: tab.activeAccountPlatform,
     writeSyncStorage: writePopupSyncStorage,
@@ -157,25 +123,8 @@ export default function Popup({ sourceTabId }: PopupProps = {}) {
   const folderStructureCopy = useFolderStructureCopy(language, sourceTabId);
   // Above every early return and section: a sync in flight outlives its card.
   const contextSync = useContextSyncRequest(sourceTabId);
-  // The effect runs only where Voyager's content script does: on a plugin site, once Prompt
-  // Manager or a matching plugin has been enabled there. Until then its row is left out.
-  const sitePluginRuns = useSitePluginRuns({
-    activeUrl: tab.activeUrl,
-    manifests: plugins.siteScopedManifests,
-    pluginState: plugins.pluginState,
-  });
-  const visualEffectsAvailable = canUseVisualEffects({
-    isPluginSite,
-    activeSiteDomain,
-    customWebsites: promptManager.customWebsites,
-    sitePluginRuns,
-    pageRunsEffect: plugins.pluginStatuses.some(
-      (status) => status.id === OFFICIAL_PLUGIN_IDS.visualEffects,
-    ),
-  });
   const sections = usePopupSections({
-    // Plugin sites hide native sections through `isPluginSite`; keep the full allowlist for the
-    // sections they still show (Cloud Sync, shortcuts) instead of treating them as AI Studio.
+    // Non-Google sites hide native sections through `isPluginSite`.
     nativePopupPlatform: tab.activeAccountPlatform ?? 'gemini',
     isPluginSite,
     officialPluginTopics: officialPlugins.topics,
@@ -204,32 +153,6 @@ export default function Popup({ sourceTabId }: PopupProps = {}) {
       {content}
     </PopupSection>
   );
-  // A plugin site's rail is a row of its plugin list; its options open under that row.
-  const timelineRail =
-    isPluginSite && catalogTimeline
-      ? {
-          pluginId: catalogTimeline.pluginId,
-          settingKeys: catalogTimelineSettingKeys(catalogTimeline),
-          render: (ownedSettingKeys: readonly string[], name: string, enabled: boolean) => (
-            <CatalogTimelineOptions
-              timeline={catalogTimeline}
-              ownedSettingKeys={ownedSettingKeys}
-              name={name}
-              railEnabled={enabled}
-              onViewStarredHistory={() => setShowStarredHistory(true)}
-              language={language}
-              t={t}
-            />
-          ),
-        }
-      : undefined;
-  // Official rows whose manifest covers a plugin site (Visual effects), beside its plugins.
-  const pluginSiteOfficialRows =
-    isPluginSite && officialPlugins.available
-      ? officialPlugins.rows.filter(
-          (row) => row.manifest.id !== OFFICIAL_PLUGIN_IDS.visualEffects || visualEffectsAvailable,
-        )
-      : [];
   if (showStarredHistory)
     return (
       <StarredHistory sourceTabId={sourceTabId} onClose={() => setShowStarredHistory(false)} />
@@ -298,58 +221,16 @@ export default function Popup({ sourceTabId }: PopupProps = {}) {
         )}
         {/* Cloud Sync */}
         {wrapSection('cloudSync', <CloudSyncSettings sourceTabId={sourceTabId} />, {
-          allowPluginSite: getFolderPlatformForHost(activeSiteDomain) !== null,
-          // Same top-level slot as on Gemini, ahead of the site's prompt and plugin cards.
-          pluginSiteOrder: -2,
+          allowPluginSite: false,
         })}
         {isPluginSite && (
-          <PluginSiteSettings
-            siteDomain={activeSiteDomain}
-            siteLabel={theme.picker.siteLabel}
-            promptEnabled={promptManager.customWebsites.includes(activeSiteDomain)}
-            onTogglePrompt={() => {
-              void promptManager.toggleQuickWebsite(
-                activeSiteDomain,
-                promptManager.customWebsites.includes(activeSiteDomain),
-              );
-            }}
-            promptDataTransfer={promptTransfer}
-            plugins={{
-              manifests: plugins.siteScopedManifests,
-              loading: plugins.pluginsLoading,
-              onRefresh: plugins.refresh,
-              refreshing: plugins.pluginsRefreshing,
-              activeUrl: tab.activeUrl,
-              sourceIds: plugins.pluginSourceIds,
-              blockedUpdates: plugins.pluginBlockedUpdates,
-              catalogHost: plugins.pluginCatalogHost,
-              statuses: plugins.pluginStatuses,
-              timelineRail,
-              officialRows: (
-                <PluginSiteOfficialRows
-                  rows={pluginSiteOfficialRows}
-                  statuses={plugins.pluginStatuses}
-                  nameSources={plugins.siteScopedManifests}
-                  onToggle={officialPlugins.setEnabled}
-                  onSettingsChange={officialPlugins.setSettings}
-                  panelIo={{
-                    values: officialPlugins.panelValues,
-                    write: officialPlugins.writePanel,
-                  }}
-                  language={language}
-                  t={t}
-                />
-              ),
-            }}
-            exportEntry={{
-              enabled: isPluginEnabled(plugins.pluginState, CHATGPT_EXPORT_PLUGIN_ID),
-              activeTabId: tab.activeTabId,
-              // The options page embeds this view in a tab of its own; only the
-              // toolbar popup should get out of the way of the opened dialog.
-              onOpened: sourceTabId === undefined ? () => window.close() : undefined,
-            }}
-            t={t}
-          />
+          <Card style={{ order: -2 }} className="p-4">
+            <CardContent className="p-0">
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                {t('geminiOnlyNotice')}
+              </p>
+            </CardContent>
+          </Card>
         )}
         {/* Folder Options */}
         {wrapSection(
@@ -368,9 +249,9 @@ export default function Popup({ sourceTabId }: PopupProps = {}) {
           />,
         )}
         <PopupLayoutSettings settings={layout} t={t} wrapSection={wrapSection} />
-        {/* Keyboard Shortcuts: global, so catalog timeline rails listen to them too. */}
+        {/* Keyboard Shortcuts */}
         {wrapSection('keyboardShortcuts', <KeyboardShortcutSettings />, {
-          allowPluginSite: catalogTimeline !== null,
+          allowPluginSite: false,
         })}
 
         {wrapSection(

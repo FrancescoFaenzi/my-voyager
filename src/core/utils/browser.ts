@@ -43,15 +43,7 @@ export function isSafari(): boolean {
  * @returns true if Safari update reminders are enabled
  */
 export function shouldShowSafariUpdateReminder(): boolean {
-  if (!isSafari()) return false;
-
-  // Check build-time flag (injected via vite config)
-  // Default: false (disabled)
-  try {
-    return import.meta.env.ENABLE_SAFARI_UPDATE_CHECK === 'true';
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 /**

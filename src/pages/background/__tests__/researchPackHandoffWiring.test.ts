@@ -85,7 +85,7 @@ describe('research pack handoff wired into the background', () => {
     Object.assign(chrome, original);
   });
 
-  it('answers open from Gemini and claim from the new ChatGPT tab, past the Gemini-only apply gate', async () => {
+  it('keeps cross-model handoff disabled and never creates a ChatGPT tab', async () => {
     startResearchPackOwner();
     const gemini = {
       id: 'voyager-test',
@@ -99,7 +99,7 @@ describe('research pack handoff wired into the background', () => {
     } as chrome.runtime.MessageSender;
 
     await expect(dispatch(listeners, { type: HANDOFF_MESSAGES.status }, gemini)).resolves.toEqual({
-      chatgpt: true,
+      chatgpt: false,
       claude: false,
     });
     await expect(
@@ -108,18 +108,12 @@ describe('research pack handoff wired into the background', () => {
         { type: HANDOFF_MESSAGES.open, target: 'chatgpt', markdown: '# Pack' },
         gemini,
       ),
-    ).resolves.toEqual({ ok: true });
-    expect(chrome.tabs.create).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'https://chatgpt.com/', openerTabId: 7 }),
-    );
+    ).resolves.toEqual({ ok: false, reason: 'unavailable' });
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
 
     await expect(dispatch(listeners, { type: HANDOFF_MESSAGES.peek }, chatgpt)).resolves.toEqual({
-      ok: true,
-      pending: true,
-    });
-    await expect(dispatch(listeners, { type: HANDOFF_MESSAGES.claim }, chatgpt)).resolves.toEqual({
-      ok: true,
-      markdown: '# Pack',
+      ok: false,
+      pending: null,
     });
     await expect(dispatch(listeners, { type: HANDOFF_MESSAGES.claim }, chatgpt)).resolves.toEqual({
       ok: false,

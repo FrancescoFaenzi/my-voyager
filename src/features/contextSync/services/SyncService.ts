@@ -2,7 +2,6 @@ import { DialogNode, SyncResponse } from '../types';
 
 export class SyncService {
   private static instance: SyncService;
-  private readonly DEFAULT_PORT = 3030;
 
   private constructor() {}
 
@@ -13,32 +12,11 @@ export class SyncService {
     return this.instance;
   }
 
-  private async getServerUrl(): Promise<string> {
-    return new Promise((resolve) => {
-      chrome.storage.sync.get(['contextSyncPort'], (result) => {
-        const port = result.contextSyncPort || this.DEFAULT_PORT;
-        resolve(`http://127.0.0.1:${port}/sync`);
-      });
-    });
-  }
-
   async checkServerStatus(): Promise<boolean> {
-    try {
-      const url = await this.getServerUrl();
-      return new Promise((resolve) => {
-        chrome.runtime.sendMessage(
-          { type: 'gv.checkSyncStatus', url, timeout: 500 },
-          (response) => {
-            resolve(!!response?.ok);
-          },
-        );
-      });
-    } catch {
-      return false;
-    }
+    return false;
   }
 
-  async syncToIDE(data: DialogNode[]): Promise<SyncResponse> {
+  async syncToIDE(_data: DialogNode[]): Promise<SyncResponse> {
     // IDE connector transmission logic disabled by user configuration
     return { status: 'success', message: 'Disabled by user' };
   }

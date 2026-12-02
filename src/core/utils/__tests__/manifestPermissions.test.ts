@@ -13,9 +13,15 @@ type ManifestPermissions = {
   };
   permissions?: string[];
   optional_permissions?: string[];
+  host_permissions?: string[];
   optional_host_permissions?: string[];
+  web_accessible_resources?: Array<{
+    resources?: string[];
+    matches?: string[];
+  }>;
   content_scripts?: Array<{
     js?: string[];
+    matches?: string[];
     run_at?: string;
     world?: string;
   }>;
@@ -24,6 +30,13 @@ type ManifestPermissions = {
     gecko_android?: { strict_min_version?: string };
   };
 };
+
+const GOOGLE_AI_ORIGINS = [
+  'https://gemini.google.com/*',
+  'https://business.gemini.google/*',
+  'https://aistudio.google.com/*',
+  'https://aistudio.google.cn/*',
+];
 
 let chromeManifest: ManifestPermissions;
 let firefoxManifest: ManifestPermissions;
@@ -75,34 +88,45 @@ afterAll(() => {
 });
 
 describe('manifest permissions', () => {
-  it('keeps all-site access optional', () => {
-    expect(manifestChrome.host_permissions).not.toContain('<all_urls>');
-    // Deliberate addition: the local bridge reaches `voyager serve` on 127.0.0.1,
-    // granted only from its pairing gesture (approved by the maintainer).
-    expect(manifestChrome.optional_host_permissions).toEqual([
-      'https://chatgpt.com/*',
-      'http://127.0.0.1/*',
-      '<all_urls>',
-    ]);
-    expect(manifestDev.optional_host_permissions).toEqual(manifestChrome.optional_host_permissions);
+  it('excludes optional_host_permissions, <all_urls>, loopback, and third-party AI origins across all manifests', () => {
+    const baseManifest = manifestChrome as unknown as ManifestPermissions;
+    const devManifest = manifestDev as unknown as ManifestPermissions;
+
+    expect(baseManifest.host_permissions).not.toContain('<all_urls>');
+    expect(baseManifest.optional_host_permissions).toBeUndefined();
+    expect(devManifest.optional_host_permissions).toBeUndefined();
+    expect(chromeManifest.optional_host_permissions).toBeUndefined();
+    expect(firefoxManifest.optional_host_permissions).toBeUndefined();
+    expect(safariManifest.optional_host_permissions).toBeUndefined();
+
+    expect(devManifest.host_permissions).not.toContain('https://claude.ai/*');
+    expect(devManifest.host_permissions).not.toContain('https://*.frame.claudeusercontent.com/*');
+    expect(devManifest.host_permissions).not.toContain('https://chat.deepseek.com/*');
+    expect(devManifest.host_permissions).not.toContain('https://www.kimi.com/*');
   });
 
-  it('keeps loopback access opt-in', () => {
-    expect(manifestChrome.host_permissions).not.toContain('http://127.0.0.1/*');
-    expect(firefoxManifest.optional_host_permissions).toContain('http://127.0.0.1/*');
-    // Safari does not run the local bridge in v1.
-    expect(safariManifest.optional_host_permissions).not.toContain('http://127.0.0.1/*');
-    expect(safariManifest.optional_host_permissions).toContain('https://chatgpt.com/*');
-  });
+  it('scopes web_accessible_resources to Google AI origins only and drops declarativeContent', () => {
+    const baseManifest = manifestChrome as unknown as ManifestPermissions;
+    const devManifest = manifestDev as unknown as ManifestPermissions;
 
-  it('keeps ChatGPT host access opt-in', () => {
-    expect(manifestChrome.host_permissions).not.toContain('https://chatgpt.com/*');
-    expect(manifestChrome.optional_host_permissions).toEqual(
-      expect.arrayContaining(['https://chatgpt.com/*']),
-    );
+    for (const candidate of [
+      baseManifest,
+      devManifest,
+      chromeManifest,
+      firefoxManifest,
+      safariManifest,
+    ]) {
+      for (const entry of candidate.web_accessible_resources ?? []) {
+        expect(entry.matches).not.toContain('<all_urls>');
+        expect(entry.matches).toEqual(GOOGLE_AI_ORIGINS);
+        expect(entry.resources).not.toContain('claude-usage-observer.js');
+      }
+    }
+
+    expect(chromeManifest.permissions).not.toContain('declarativeContent');
     expect(
-      manifestChrome.content_scripts.some((entry) =>
-        entry.matches.includes('https://chatgpt.com/*'),
+      baseManifest.content_scripts?.some((entry) =>
+        entry.matches?.includes('https://chatgpt.com/*'),
       ),
     ).toBe(false);
   });
@@ -145,11 +169,11 @@ describe('manifest permissions', () => {
     expect(safariManifest.browser_specific_settings?.safari?.strict_min_version).toBe('15.4');
   });
 
-  it('declares Android support with optional host permission grants', () => {
+  it('declares Android support without non-Google host permissions', () => {
     expect(firefoxManifest.browser_specific_settings?.gecko_android?.strict_min_version).toBe(
       '128.0',
     );
-    expect(firefoxManifest.optional_host_permissions).toContain('https://chatgpt.com/*');
+    expect(firefoxManifest.optional_host_permissions).toBeUndefined();
   });
 
   it('provides native-size Safari toolbar icons', () => {

@@ -145,11 +145,11 @@ describe('background runtime messages', () => {
     for (const { reply } of [first, second]) {
       await vi.waitFor(() =>
         expect(reply).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ ok: true, status: 'missing' }),
+          expect.objectContaining({ ok: true, status: 'skipped' }),
         ),
       );
     }
-    expect(catalogRequests()).toHaveLength(1);
+    expect(catalogRequests()).toHaveLength(0);
   });
 
   it('opens the Safari native port only in the Safari build', async () => {

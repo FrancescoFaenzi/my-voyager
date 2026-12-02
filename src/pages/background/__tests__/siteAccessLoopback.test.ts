@@ -36,12 +36,12 @@ describe('permission grants and the Prompt Manager custom websites', () => {
     }));
   });
 
-  it('does not add the Local Bridge loopback grant as a custom website', async () => {
+  it('does not add loopback or non-Google origins as custom websites on permissionAdded', async () => {
     const { createSiteAccessRegistration } = await import('../siteAccessRegistration');
     const registration = createSiteAccessRegistration();
 
     await registration.permissionAdded(['http://127.0.0.1/*', 'https://example.com/*']);
 
-    expect(syncStore.gvPromptCustomWebsites).toEqual(['example.com']);
+    expect(syncStore.gvPromptCustomWebsites).toBeUndefined();
   });
 });

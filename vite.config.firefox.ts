@@ -18,9 +18,12 @@ if (firefoxVersionOverride && !/^\d+(?:\.\d+){0,3}$/.test(firefoxVersionOverride
   throw new Error(`Invalid Firefox extension version: ${firefoxVersionOverride}`);
 }
 const FIREFOX_SAKURA_RENDERER_RESOURCE = 'src/pages/sakuraRenderer/index.html';
-// This only makes the renderer frame loadable where a separately-authorized
-// content script creates it; it does not grant Voyager access to any new site.
-const FIREFOX_SAKURA_RENDERER_MATCHES = ['<all_urls>'];
+const FIREFOX_SAKURA_RENDERER_MATCHES = [
+  'https://gemini.google.com/*',
+  'https://business.gemini.google/*',
+  'https://aistudio.google.com/*',
+  'https://aistudio.google.cn/*',
+];
 
 type WebAccessibleResourceLike = {
   resources?: string[];
