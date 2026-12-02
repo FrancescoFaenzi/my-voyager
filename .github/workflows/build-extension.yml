@@ -44,7 +44,7 @@ jobs:
             mkdir -p /tmp/legacy-release
             gh release download latest --dir /tmp/legacy-release -p 'voyager-chrome-extension.zip'
             gh release create v2.2.1-multi-site /tmp/legacy-release/voyager-chrome-extension.zip \
-              --target v2.2.1-multi-site \
+              --verify-tag \
               --title "Legacy Multi-Site Hardened Build (v2.2.1-multi-site)" \
               --notes "Preserved previous multi-site hardened build from commit \`789bc2da\` (originally published 2026-11-21) prior to scoping the extension strictly to Google Gemini & AI Studio." \
               --latest=false
