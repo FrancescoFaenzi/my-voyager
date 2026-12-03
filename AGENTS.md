@@ -22,6 +22,7 @@ Read matching rules before editing; do not assume the client auto-loaded `.claud
 | Contribution or release                                                  | [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md); matching workflows in [.agents/skills/](.agents/skills/)                                |
 | `src/features/plugins/catalog/**`, `verbs/**` or `sites/**`              | [.agents/skills/create-voyager-plugin/SKILL.md](.agents/skills/create-voyager-plugin/SKILL.md)                                              |
 | `docs/**/guide/**` (guide pages in every locale)                         | [.agents/skills/writing-docs/SKILL.md](.agents/skills/writing-docs/SKILL.md)                                                                |
+| `docs/my-voyager/**` or CI/continuity changes                            | [docs/my-voyager/index.md](docs/my-voyager/index.md) (fork specs, `Option B` releases, `VOYAGER` notifications & 1-year recovery runbook)   |
 
 Use `package.json`, build configs, manifests and CI to verify command names and current wiring. Keep `CLAUDE.md` as a pointer here.
 

@@ -1,0 +1,183 @@
+name: VOYAGER Activity Notifier
+
+on:
+  workflow_run:
+    workflows:
+      - 'Build Chrome Extension'
+      - 'CI'
+      - 'Security'
+      - 'Release'
+      - 'Deploy Docs'
+      - 'PR Gate'
+      - 'Issue Claim'
+      - 'Issue Validator'
+      - 'Approve Command'
+      - 'Publish Bridge Protocol'
+      - 'Update Sponsors'
+      - 'Close Stale Issues'
+    types: [completed]
+  push:
+  release:
+    types: [published, created, edited, deleted, prereleased, released]
+  create:
+  delete:
+  pull_request:
+    types: [opened, closed, reopened, synchronize, ready_for_review]
+  issues:
+    types: [opened, closed, reopened]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+jobs:
+  notify:
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !(github.event_name == 'issues' && startsWith(github.event.issue.title, 'VOYAGER — Live Activity')) &&
+      !(github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name != github.repository)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      FEED_TITLE: 'VOYAGER — Live Activity & Operations Feed'
+      MENTION_HANDLE: '@FrancescoFaenzi'
+    steps:
+      - name: Locate or create VOYAGER feed issue
+        id: feed
+        run: |
+          ISSUE_NUM=$(gh api "repos/${REPO}/issues?state=open&per_page=100" \
+            --jq '.[] | select(.title == "'"${FEED_TITLE}"'") | .number' | head -n 1 || true)
+
+          if [ -z "${ISSUE_NUM}" ]; then
+            ISSUE_URL=$(gh issue create \
+              --repo "${REPO}" \
+              --title "${FEED_TITLE}" \
+              --body "Feed centralizzato delle operazioni e workflow GitHub Actions per \`${REPO}\`. Ogni run, release, push e operazione viene notificata qui con prefisso \`VOYAGER\` e menzione \`${MENTION_HANDLE}\`. Non chiudere questa issue.")
+            ISSUE_NUM=$(basename "${ISSUE_URL}")
+          fi
+
+          echo "issue_number=${ISSUE_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and post VOYAGER notification comment
+        env:
+          ISSUE_NUM: ${{ steps.feed.outputs.issue_number }}
+          EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          WF_NAME: ${{ github.event.workflow_run.name }}
+          WF_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WF_RUN_ID: ${{ github.event.workflow_run.id }}
+          WF_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          WF_EVENT: ${{ github.event.workflow_run.event }}
+          WF_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WF_SHA: ${{ github.event.workflow_run.head_sha }}
+          WF_URL: ${{ github.event.workflow_run.html_url }}
+          REL_ACTION: ${{ github.event.action }}
+          REL_TAG: ${{ github.event.release.tag_name }}
+          REL_NAME: ${{ github.event.release.name }}
+          REL_URL: ${{ github.event.release.html_url }}
+          REF_TYPE: ${{ github.event.ref_type }}
+          REF_VALUE: ${{ github.event.ref }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          ISS_NUM: ${{ github.event.issue.number }}
+          ISS_TITLE: ${{ github.event.issue.title }}
+          ISS_URL: ${{ github.event.issue.html_url }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          TMP_BODY=$(mktemp)
+
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            case "${WF_CONCLUSION}" in
+              success) ICON="✅" ;;
+              failure|timed_out|action_required|startup_failure) ICON="❌" ;;
+              cancelled|skipped|neutral|stale) ICON="⚠️" ;;
+              *) ICON="ℹ️" ;;
+            esac
+
+            SHORT_WF_SHA="${WF_SHA:0:7}"
+            JOBS_SUMMARY=$(gh api "repos/${REPO}/actions/runs/${WF_RUN_ID}/jobs" \
+              --jq '.jobs[] | "- " + (if .conclusion == "success" then "✅" elif .conclusion == "failure" then "❌" elif .conclusion == "skipped" then "⏭️" else "⚠️" end) + " **" + .name + "** (`" + (.conclusion // .status) + "`)" + (([.steps[] | select(.conclusion == "failure") | .name] | if length > 0 then " — failed step(s): " + join(", ") else "" end))' 2>/dev/null || echo "- _(job breakdown unavailable)_")
+
+            {
+              echo "VOYAGER | ${ICON} ${WF_NAME} (#${WF_RUN_NUMBER}) — ${WF_CONCLUSION}"
+              echo "${MENTION_HANDLE}"
+              echo ""
+              echo "- **Trigger:** \`${WF_EVENT}\` · **Actor:** \`${ACTOR}\`"
+              echo "- **Ref / Commit:** \`${WF_BRANCH:-unknown}\` @ \`${SHORT_WF_SHA}\`"
+              echo "- **Run:** ${WF_URL}"
+              echo ""
+              echo "**Jobs:**"
+              echo "${JOBS_SUMMARY}"
+            } > "${TMP_BODY}"
+
+          elif [ "${EVENT_NAME}" = "release" ]; then
+            case "${REL_ACTION}" in
+              deleted) ICON="🗑️" ;;
+              *) ICON="🚀" ;;
+            esac
+            {
+              echo "VOYAGER | ${ICON} Release ${REL_ACTION}: ${REL_TAG}"
+              echo "${MENTION_HANDLE}"
+              echo ""
+              echo "- **Title:** ${REL_NAME:-$REL_TAG}"
+              echo "- **Actor:** \`${ACTOR}\`"
+              if [ -n "${REL_URL}" ]; then
+                echo "- **URL:** ${REL_URL}"
+              fi
+            } > "${TMP_BODY}"
+
+          elif [ "${EVENT_NAME}" = "push" ]; then
+            SHORT_SHA="${SHA:0:7}"
+            FIRST_LINE=$(printf '%s' "${COMMIT_MSG}" | head -n 1)
+            {
+              echo "VOYAGER | 🌿 Push on \`${REF_NAME}\` (${SHORT_SHA})"
+              echo "${MENTION_HANDLE}"
+              echo ""
+              echo "- **Actor:** \`${ACTOR}\`"
+              if [ -n "${FIRST_LINE}" ]; then
+                echo "- **Commit:** ${FIRST_LINE}"
+              fi
+              echo "- **Compare:** https://github.com/${REPO}/commit/${SHA}"
+            } > "${TMP_BODY}"
+
+          elif [ "${EVENT_NAME}" = "create" ] || [ "${EVENT_NAME}" = "delete" ]; then
+            if [ "${EVENT_NAME}" = "create" ]; then ICON="🏷️ Created"; else ICON="🗑️ Deleted"; fi
+            {
+              echo "VOYAGER | ${ICON} ${REF_TYPE}: \`${REF_VALUE}\`"
+              echo "${MENTION_HANDLE}"
+              echo ""
+              echo "- **Actor:** \`${ACTOR}\`"
+            } > "${TMP_BODY}"
+
+          elif [ "${EVENT_NAME}" = "pull_request" ]; then
+            {
+              echo "VOYAGER | 🔀 PR #${PR_NUM} ${REL_ACTION}: ${PR_TITLE}"
+              echo "${MENTION_HANDLE}"
+              echo ""
+              echo "- **Actor:** \`${ACTOR}\`"
+              echo "- **URL:** ${PR_URL}"
+            } > "${TMP_BODY}"
+
+          elif [ "${EVENT_NAME}" = "issues" ]; then
+            {
+              echo "VOYAGER | 📌 Issue #${ISS_NUM} ${REL_ACTION}: ${ISS_TITLE}"
+              echo "${MENTION_HANDLE}"
+              echo ""
+              echo "- **Actor:** \`${ACTOR}\`"
+              echo "- **URL:** ${ISS_URL}"
+            } > "${TMP_BODY}"
+
+          else
+            {
+              echo "VOYAGER | ℹ️ Event \`${EVENT_NAME}\` (${ACTOR})"
+              echo "${MENTION_HANDLE}"
+            } > "${TMP_BODY}"
+          fi
+
+          gh issue comment "${ISSUE_NUM}" --repo "${REPO}" --body-file "${TMP_BODY}"
+          rm -f "${TMP_BODY}"
