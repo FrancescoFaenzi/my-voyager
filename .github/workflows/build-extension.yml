@@ -34,6 +34,7 @@ jobs:
         with:
           name: voyager-chrome-extension
           path: dist_chrome/
+          retention-days: 7
 
       - name: Archive legacy multi-site release if still on rolling latest tag
         if: github.event_name == 'push'

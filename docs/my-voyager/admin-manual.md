@@ -54,16 +54,16 @@ npx vitest run src/pages/content/__tests__ src/pages/content/export src/pages/co
 
 ### `.github/workflows/build-extension.yml`
 
-- Si attiva su `push` verso `main` e `workflow_dispatch`.
+- Si attiva su `push` verso `main` e `workflow_dispatch` (con `retention-days: 7` sull'artifact Actions temporaneo; gli ZIP definitivi restano per sempre nelle Releases).
 - Genera tag univoci `v<version>-google-only-<short_sha>` marcati `make_latest: 'true'`, senza mai sovrascrivere release precedenti né `v2.2.1-multi-site`.
 - **Importante per futuri workflow CLI:**
   - Quando crei una release per un tag **già esistente**, usa sempre `--verify-tag` e **non** `--target <commit>`, altrimenti `GITHUB_TOKEN` riceve `HTTP 403: Resource not accessible by integration`.
   - L'eventuale archivio iniziale (`Archive legacy multi-site release...`) salta da solo in 1 secondo ora che `v2.2.1-multi-site` esiste e `latest` è stato rimosso.
 
-### Attenzione al workflow upstream `.github/workflows/release.yml`
+### Workflow upstream disabilitati
 
-- Upstream ha lasciato `.github/workflows/release.yml` in ascolto su qualsiasi tag `v*` pushato manualmente con credenziali utente.
-- I tag creati da `softprops/action-gh-release@v2` usando `GITHUB_TOKEN` **non** innescano `release.yml`, ma se mai dovessi creare e pushare **manualmente** un tag `v*` dal terminale, ricordati che `release.yml` partirà (oppure usa `gh run cancel <id>` / evita push manuali di tag `v*`).
+- Per evitare consumi inutili e notifiche a vuoto, restano attivi solo **`Build Chrome Extension`**, **`Security`** (push + lunedì) e **`VOYAGER Activity Notifier`**.
+- Tutti i workflow upstream non necessari sul fork (`Close Stale Issues` — a cui è stato anche rimosso il `cron` in `stale.yml` — `Deploy Docs`, `Release`, `CI`, `PR Gate`, `Issue Claim`, `Issue Validator`, `Approve Command`, `Publish Bridge Protocol`, `Update Sponsors`) sono disabilitati su GitHub Actions.
 
 ### `.github/workflows/notify-activity.yml` (`VOYAGER Activity Notifier`)
 
